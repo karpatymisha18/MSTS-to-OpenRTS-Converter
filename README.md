@@ -4,20 +4,22 @@ Standalone C++20 converter foundation for MSTS source data and the RTS/OpenRTS/R
 
 ## Build
 
-Windows: cmake -S . -B build -A x64; cmake --build build --config Release; ctest --test-dir build -C Release --output-on-failure
+Windows: `cmake -S . -B build -A x64`; `cmake --build build --config Release`; `ctest --test-dir build -C Release --output-on-failure`.
 
-Linux: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release; cmake --build build -j; ctest --test-dir build --output-on-failure
+Linux: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`; `cmake --build build -j`; `ctest --test-dir build --output-on-failure`.
 
-## Commands
+## Windows GUI
 
-- msts-rts-converter inspect activity.act --out activity.json
-- msts-rts-converter scenario-inspect scenario.act --out scenario.json
-- msts-rts-converter route-inspect route.rtsdb --out route.json --svg route.svg
-- msts-rts-converter parse route.rtst --out rtst-tree.json
-- msts-rts-converter route-folder
+The Windows build now includes `msts-rts-converter-gui.exe`. It lets you select an MSTS scenario folder, recursively finds `.act`, `.srv`, `.pat`, and `.con` files, and can generate structural JSON analysis reports for `.act` files in a chosen output folder.
 
-scenario-inspect analyzes the RTS/SIMISA scenario hierarchy, extracts header metadata, reports major sections and repeated blocks, counts event categories and action blocks, and emits first-level event summaries. Unknown blocks, nesting, ordering and repeated children remain available through generic parse.
+**Important:** this is the first GUI/inventory stage, not yet a completed MSTS-to-RTS exporter. The current parser supports text SIMISA and UTF-16 text decoding; full binary/compressed SIMISA decoding and runnable RTS scenario serialization are not implemented. Do not treat analysis JSON files as RTS scenario files.
 
-The parser currently handles text SIMISA and UTF-16 text decoding. Full binary/compressed SIMISA decoding is not implemented. The .rtst and .tdb schemas still need validation against complete reference files. The SVG is a coordinate overview, not yet a topology-aware track diagram. Runnable RTS activity export is not implemented yet.
+## CLI
 
-The original Python source and tests remain under src/ and tests/ for reference.
+- `msts-rts-converter inspect activity.act --out activity.json`
+- `msts-rts-converter scenario-inspect scenario.act --out scenario.json`
+- `msts-rts-converter route-inspect route.rtsdb --out route.json --svg map.svg`
+- `msts-rts-converter parse route.rtst --out rtst-tree.json`
+- `msts-rts-converter route-folder`
+
+The SVG is a coordinate overview, not yet a topology-aware track diagram. The `.rtst` and `.tdb` schemas still need validation against complete reference files. The original Python source and tests remain under `src/` and `tests/` for reference.

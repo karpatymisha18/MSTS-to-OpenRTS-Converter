@@ -1,0 +1,119 @@
+#define NOMINMAX
+#include <windows.h>
+#include <shlobj.h>
+#include <commctrl.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include "msts_rts/analyze.hpp"
+#include "msts_rts/simisa.hpp"
+
+namespace fs = std::filesystem;
+namespace {
+constexpr int ID_SOURCE=1001, ID_OUTPUT=1002, ID_BROWSE_SOURCE=1003, ID_BROWSE_OUTPUT=1004,
+              ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008;
+HWND g_source{},g_output{},g_files{},g_status{},g_analyze{};
+std::vector<fs::path> g_found;
+std::wstring widen(const std::string& s) {
+    if(s.empty()) return {};
+    int n=MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0);
+    std::wstring out(n,L'\0'); MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),out.data(),n); return out;
+}
+std::string utf8(const std::wstring& s) {
+    if(s.empty()) return {};
+    int n=WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0,nullptr,nullptr);
+    std::string out(n,'\0'); WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),out.data(),n,nullptr,nullptr); return out;
+}
+std::wstring control_text(HWND h) { int n=GetWindowTextLengthW(h); std::wstring s(n+1,L'\0'); GetWindowTextW(h,s.data(),n+1); s.resize(n); return s; }
+void status(const std::wstring& s) { SetWindowTextW(g_status,s.c_str()); }
+void browse(HWND edit) {
+    BROWSEINFOW bi{}; bi.hwndOwner=GetActiveWindow(); bi.lpszTitle=L"Виберіть папку"; bi.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE id=SHBrowseForFolderW(&bi);
+    if(id) { wchar_t path[MAX_PATH]{}; if(SHGetPathFromIDListW(id,path)) SetWindowTextW(edit,path); CoTaskMemFree(id); }
+}
+void scan() {
+    g_found.clear(); SendMessageW(g_files,LB_RESETCONTENT,0,0);
+    fs::path root(control_text(g_source));
+    if(!fs::is_directory(root)) { status(L"Вкажіть наявну папку MSTS."); return; }
+    const std::vector<std::wstring> exts={L".act",L".srv",L".pat",L".con"};
+    std::error_code ec;
+    fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec), end;
+    for(;it!=end;it.increment(ec)) {
+        if(ec) { ec.clear(); continue; }
+        if(!it->is_regular_file(ec)) continue;
+        auto ext=it->path().extension().wstring();
+        std::transform(ext.begin(),ext.end(),ext.begin(),::towlower);
+        if(std::find(exts.begin(),exts.end(),ext)!=exts.end()) {
+            g_found.push_back(it->path());
+            auto rel=it->path().lexically_relative(root).wstring();
+            SendMessageW(g_files,LB_ADDSTRING,0,(LPARAM)rel.c_str());
+        }
+    }
+    wchar_t msg[160]; swprintf_s(msg,L"Знайдено файлів: %zu  |  ACT: %zu",g_found.size(),
+        std::count_if(g_found.begin(),g_found.end(),[](const fs::path& p){auto e=p.extension().wstring();std::transform(e.begin(),e.end(),e.begin(),::towlower);return e==L".act";}));
+    status(msg); EnableWindow(g_analyze,TRUE);
+}
+void analyze_activities() {
+    fs::path outRoot(control_text(g_output));
+    if(outRoot.empty()) { status(L"Виберіть папку для результатів."); return; }
+    std::error_code ec; fs::create_directories(outRoot,ec);
+    if(ec) { status(L"Не вдалося створити папку результату."); return; }
+    size_t ok=0,failed=0;
+    for(const auto& p:g_found) {
+        auto ext=p.extension().wstring(); std::transform(ext.begin(),ext.end(),ext.begin(),::towlower);
+        if(ext!=L".act") continue;
+        try {
+            auto tree=msts_rts::parse_file(p);
+            auto report=msts_rts::analyze_activity_json(tree,utf8(p.filename().wstring()));
+            auto dest=outRoot/(p.stem().wstring()+L".analysis.json");
+            std::ofstream f(dest,std::ios::binary|std::ios::trunc);
+            f<<report; if(!f) throw std::runtime_error("write failed"); ++ok;
+        } catch(...) { ++failed; }
+    }
+    wchar_t msg[180]; swprintf_s(msg,L"Аналіз завершено. Звітів: %zu; помилок: %zu. Це діагностика, не RTS-конвертація.",ok,failed);
+    status(msg);
+}
+void add_label(HWND w,const wchar_t* t,int x,int y,int width=130) { CreateWindowW(L"STATIC",t,WS_CHILD|WS_VISIBLE,x?0:0,0,0,0,nullptr,nullptr,nullptr,nullptr); }
+LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_CREATE) {
+        auto make=[&](const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id){return CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y,w,h,hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);};
+        make(L"STATIC",L"Папка MSTS зі сценаріями:",0,18,18,250,22,0);
+        g_source=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,42,590,28,ID_SOURCE);
+        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,42,100,28,ID_BROWSE_SOURCE);
+        make(L"STATIC",L"Папка для звітів:",0,18,82,250,22,0);
+        g_output=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,106,590,28,ID_OUTPUT);
+        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,106,100,28,ID_BROWSE_OUTPUT);
+        make(L"BUTTON",L"Знайти файли",BS_PUSHBUTTON,18,150,140,32,ID_SCAN);
+        g_analyze=make(L"BUTTON",L"Аналізувати ACT",BS_PUSHBUTTON,168,150,160,32,ID_ANALYZE);
+        EnableWindow(g_analyze,FALSE);
+        g_files=make(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,18,195,702,280,ID_FILES);
+        g_status=make(L"STATIC",L"Виберіть папку MSTS і натисніть «Знайти файли».",SS_LEFT,18,485,702,42,ID_STATUS);
+        return 0;
+    }
+    if(msg==WM_COMMAND) {
+        switch(LOWORD(wp)) {
+        case ID_BROWSE_SOURCE: browse(g_source); break;
+        case ID_BROWSE_OUTPUT: browse(g_output); break;
+        case ID_SCAN: scan(); break;
+        case ID_ANALYZE: analyze_activities(); break;
+        } return 0;
+    }
+    if(msg==WM_DESTROY) { PostQuitMessage(0); return 0; }
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
+    INITCOMMONCONTROLSEX icc{sizeof(icc),ICC_STANDARD_CLASSES}; InitCommonControlsEx(&icc);
+    const wchar_t cls[]=L"MstsRtsConverterWindow";
+    WNDCLASSW wc{}; wc.lpfnWndProc=wndproc; wc.hInstance=instance; wc.lpszClassName=cls;
+    wc.hCursor=LoadCursor(nullptr,IDC_ARROW); wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
+    if(!RegisterClassW(&wc)) return 1;
+    HWND hwnd=CreateWindowExW(0,cls,L"MSTS → OpenRTS — Конвертер сценаріїв",WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT,CW_USEDEFAULT,760,590,nullptr,nullptr,instance,nullptr);
+    if(!hwnd) return 1;
+    ShowWindow(hwnd,show); UpdateWindow(hwnd);
+    MSG m; while(GetMessageW(&m,nullptr,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    return (int)m.wParam;
+}
