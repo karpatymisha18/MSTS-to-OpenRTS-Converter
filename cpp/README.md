@@ -1,0 +1,1 @@
+C++20 implementation. Build with CMake/MSVC or GCC. The parser preserves unknown SIMISA blocks, order and repeated children. route-inspect reads the verified RTSDB blocks and can generate a coordinate SVG overview. The .rtst and .tdb schemas and runnable RTS scenario exporter remain future work pending complete reference samples.
