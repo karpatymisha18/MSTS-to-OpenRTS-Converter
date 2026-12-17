@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <sstream>
 namespace msts_rts {
@@ -59,6 +60,53 @@ std::string decode_text(const std::vector<unsigned char>&b){
 std::vector<Node>parse_simisa(const std::string&text){auto t=tokenize(text);Parser p{t};std::vector<Node>r;while(p.p<t.size()){if(t[p.p]==")"||t[p.p]=="+")throw ParseError("Unexpected token at "+std::to_string(p.p));if(p.p+1<t.size()&&t[p.p+1]=="(")r.push_back(p.node());else{Node n;n.name="_RAW";n.values.push_back(t[p.p++]);r.push_back(std::move(n));}}return r;}
 std::vector<Node>parse_file(const std::filesystem::path&path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open file: "+path.string());std::vector<unsigned char>b((std::istreambuf_iterator<char>(f)),{});return parse_simisa(decode_text(b));}
 std::vector<const Node*>find_all(const std::vector<Node>&nodes,const std::string&name){std::vector<const Node*>r;for(auto&n:nodes)collect(n,name,r);return r;}
+
+namespace {
+std::string simisa_value(const std::string& value) {
+ if (value.empty()) return "\"\"";
+ bool quote = false;
+ for (unsigned char c : value) {
+  if (std::isspace(c) || c == '(' || c == ')' || c == '"' || c == '\\\\') { quote = true; break; }
+ }
+ if (!quote) return value;
+ std::string out = "\"";
+ for (char c : value) {
+  switch (c) {
+   case '\\\\': out += "\\\\\\\\""; break;
+   case '"': out += "\\\""; break;
+   case '\\n': out += "\\n"; break;
+   case '\\t': out += "\\t"; break;
+   default: out += c; break;
+  }
+ }
+ out += '"';
+ return out;
+}
+void write_node(std::ostringstream& out, const Node& node, int depth) {
+ const std::string indent(static_cast<size_t>(depth), ' ');
+ out << indent << node.name << " (";
+ for (const auto& value : node.values) out << ' ' << (value == "+" ? "+" : simisa_value(value));
+ if (!node.children.empty()) {
+  out << '\\n';
+  for (const auto& child : node.children) write_node(out, child, depth + 2);
+  out << indent;
+ } else if (!node.values.empty()) out << ' ';
+ out << ")\\n";
+}
+}
+std::string serialize_simisa(const std::vector<Node>& nodes, const std::string& header) {
+ std::ostringstream out;
+ if (!header.empty()) out << header << "\\n";
+ for (const auto& node : nodes) write_node(out, node, 0);
+ return out.str();
+}
+void write_simisa_file(const std::filesystem::path& path, const std::vector<Node>& nodes, const std::string& header) {
+ std::ofstream out(path, std::ios::binary);
+ if (!out) throw std::runtime_error("Cannot write file: " + path.string());
+ const auto text = serialize_simisa(nodes, header);
+ out.write(text.data(), static_cast<std::streamsize>(text.size()));
+ if (!out) throw std::runtime_error("Failed while writing file: " + path.string());
+}
 std::string json_escape(const std::string&s){std::ostringstream o;o<<'"';for(unsigned char c:s){switch(c){case '"':o<<"\\\"";break;case '\\':o<<"\\\\";break;case '\n':o<<"\\n";break;case '\r':o<<"\\r";break;case '\t':o<<"\\t";break;default:if(c<32){const char*h="0123456789abcdef";o<<"\\u00"<<h[c>>4]<<h[c&15];}else o<<char(c);}}o<<'"';return o.str();}
 std::string node_to_json(const Node&n,int d){std::ostringstream o;o<<pad(d)<<"{\n"<<pad(d+2)<<"\"name\": "<<json_escape(n.name)<<",\n"<<pad(d+2)<<"\"values\": [";for(size_t i=0;i<n.values.size();++i){if(i)o<<", ";o<<json_escape(n.values[i]);}o<<"],\n"<<pad(d+2)<<"\"children\": [";for(size_t i=0;i<n.children.size();++i)o<<(i?",\n":"\n")<<node_to_json(n.children[i],d+4);if(!n.children.empty())o<<'\n'<<pad(d+2);o<<"]\n"<<pad(d)<<"}";return o.str();}
 }
