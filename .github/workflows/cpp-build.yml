@@ -12,6 +12,15 @@ jobs:
       - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows executables
+        run: cmake --install build --config Release --prefix package
+      - name: Upload Windows executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: msts-rts-converter-windows
+          path: package/bin/*.exe
+          if-no-files-found: error
+          retention-days: 30
   linux-gcc:
     runs-on: ubuntu-latest
     steps:
