@@ -26,21 +26,32 @@ class Node:
         vals = self.values()
         if not vals:
             return default
+        # SIMISA often represents long strings as "part1" + "part2".
         return ("".join(v for v in vals if v != "+") if "+" in vals else " ".join(vals))
 
     def to_dict(self):
-        return {"name": self.name, "items": [x.to_dict() if isinstance(x, Node) else {"value": x} for x in self.items]}
+        return {
+            "name": self.name,
+            "items": [
+                x.to_dict() if isinstance(x, Node) else {"value": x}
+                for x in self.items
+            ],
+        }
 
 
-_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|[()]|\\+|[^\\s()]+', re.DOTALL)
+_TOKEN = re.compile(
+    r'"(?:\\.|[^"\\])*"|[()]|\+|[^\s()]+',
+    re.DOTALL,
+)
 
 
 def decode_text(data: bytes) -> str:
-    if data.startswith(b"\\xff\\xfe") or data.startswith(b"\\xfe\\xff"):
+    if data.startswith(b"\xff\xfe") or data.startswith(b"\xfe\xff"):
         return data.decode("utf-16")
-    if data.startswith(b"\\xef\\xbb\\xbf"):
+    if data.startswith(b"\xef\xbb\xbf"):
         return data.decode("utf-8-sig")
-    if b"\\x00" in data[:128]:
+    # MSTS/RTS text files are often UTF-16 LE even without a BOM.
+    if b"\x00" in data[:128]:
         try:
             return data.decode("utf-16-le")
         except UnicodeDecodeError:
@@ -56,14 +67,16 @@ def decode_text(data: bytes) -> str:
 def _unquote(token: str) -> str:
     if len(token) >= 2 and token[0] == '"' and token[-1] == '"':
         body = token[1:-1]
-        body = body.replace(r'\\"', '"').replace(r'\\\\', '\\\\')
-        body = body.replace(r'\\n', '\\n').replace(r'\\t', '\\t')
+        # Preserve common MSTS escape sequences and decode escaped quotes/backslashes.
+        body = body.replace(r'\"', '"').replace(r'\\', '\\')
+        body = body.replace(r'\n', '\n').replace(r'\t', '\t')
         return body
     return token
 
 
 def tokenize(text: str) -> Iterator[str]:
-    text = re.sub(r"(?m)^\\s*SIMISA[^\\r\\n]*", "", text, count=1)
+    # SIMISA signature is a standalone header, not part of the parenthesized tree.
+    text = re.sub(r"(?m)^\s*SIMISA[^\r\n]*", "", text, count=1)
     for match in _TOKEN.finditer(text):
         yield _unquote(match.group(0))
 
@@ -102,6 +115,7 @@ def parse(text: str) -> list[Node]:
         if tokens[pos] in (")", "+"):
             raise ParseError(f"Unexpected token {tokens[pos]!r} at position {pos}")
         if pos + 1 >= len(tokens) or tokens[pos + 1] != "(":
+            # Non-block top-level residue is retained as a synthetic raw node.
             roots.append(Node("_RAW", [tokens[pos]]))
             pos += 1
         else:
@@ -110,7 +124,8 @@ def parse(text: str) -> list[Node]:
 
 
 def parse_file(path: str | Path) -> list[Node]:
-    return parse(decode_text(Path(path).read_bytes()))
+    raw = Path(path).read_bytes()
+    return parse(decode_text(raw))
 
 
 def find_all(nodes: Iterable[Node], name: str) -> list[Node]:
