@@ -1,4 +1,7 @@
 #define NOMINMAX
+#if defined(_MSC_VER)
+#pragma execution_character_set("utf-8")
+#endif
 #include <windows.h>
 #include <shlobj.h>
 #include <commctrl.h>
@@ -15,6 +18,7 @@ namespace {
 constexpr int ID_SOURCE=1001, ID_OUTPUT=1002, ID_BROWSE_SOURCE=1003, ID_BROWSE_OUTPUT=1004,
               ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008;
 HWND g_source{},g_output{},g_files{},g_status{},g_analyze{};
+HFONT g_ui_font{};
 std::vector<fs::path> g_found;
 std::wstring widen(const std::string& s) {
     if(s.empty()) return {};
@@ -78,7 +82,13 @@ void analyze_activities() {
 void add_label(HWND w,const wchar_t* t,int x,int y,int width=130) { CreateWindowW(L"STATIC",t,WS_CHILD|WS_VISIBLE,x?0:0,0,0,0,nullptr,nullptr,nullptr,nullptr); }
 LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_CREATE) {
-        auto make=[&](const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id){return CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y,w,h,hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);};
+        g_ui_font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+        auto make=[&](const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id){
+            HWND control=CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y,w,h,hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
+            if(g_ui_font) SendMessageW(control,WM_SETFONT,(WPARAM)g_ui_font,TRUE);
+            return control;
+        };
         make(L"STATIC",L"Папка MSTS зі сценаріями:",0,18,18,250,22,0);
         g_source=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,42,590,28,ID_SOURCE);
         make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,42,100,28,ID_BROWSE_SOURCE);
@@ -100,7 +110,7 @@ LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case ID_ANALYZE: analyze_activities(); break;
         } return 0;
     }
-    if(msg==WM_DESTROY) { PostQuitMessage(0); return 0; }
+    if(msg==WM_DESTROY) { if(g_ui_font) DeleteObject(g_ui_font); PostQuitMessage(0); return 0; }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
 }
