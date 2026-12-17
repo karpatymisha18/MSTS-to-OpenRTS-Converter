@@ -28,7 +28,33 @@ std::string decode_text(const std::vector<unsigned char>&b){
  if(b.size()>=2&&(b[0]==0xff&&b[1]==0xfe||b[0]==0xfe&&b[1]==0xff)){bool be=b[0]==0xfe;std::string o;for(size_t i=2;i+1<b.size();i+=2){unsigned cp=be?(unsigned(b[i])<<8)|b[i+1]:b[i]|(unsigned(b[i+1])<<8);if(cp<128)o+=char(cp);else if(cp<2048){o+=char(0xc0|(cp>>6));o+=char(0x80|(cp&63));}else{o+=char(0xe0|(cp>>12));o+=char(0x80|((cp>>6)&63));o+=char(0x80|(cp&63));}}return o;}
  size_t start=b.size()>=3&&b[0]==0xef&&b[1]==0xbb&&b[2]==0xbf?3:0;size_t zeros=0;for(size_t i=1;i<std::min<size_t>(b.size(),128);i+=2)if(b[i]==0)++zeros;
  if(zeros>8){std::string o;for(size_t i=0;i+1<b.size();i+=2){unsigned cp=b[i]|(unsigned(b[i+1])<<8);if(cp<128)o+=char(cp);else if(cp<2048){o+=char(0xc0|(cp>>6));o+=char(0x80|(cp&63));}else{o+=char(0xe0|(cp>>12));o+=char(0x80|((cp>>6)&63));o+=char(0x80|(cp&63));}}return o;}
- return std::string(b.begin()+static_cast<std::ptrdiff_t>(start),b.end());
+ std::string raw(b.begin()+static_cast<std::ptrdiff_t>(start),b.end());
+ auto valid_utf8=[](const std::string& s){
+  for(size_t i=0;i<s.size();){
+   unsigned char c=static_cast<unsigned char>(s[i]); if(c<0x80){++i;continue;}
+   size_t n=0; unsigned cp=0;
+   if(c>=0xC2&&c<=0xDF){n=1;cp=c&0x1F;} else if(c>=0xE0&&c<=0xEF){n=2;cp=c&0x0F;} else if(c>=0xF0&&c<=0xF4){n=3;cp=c&7;} else return false;
+   if(i+n>=s.size())return false;
+   for(size_t j=1;j<=n;++j){unsigned char d=static_cast<unsigned char>(s[i+j]);if((d&0xC0)!=0x80)return false;cp=(cp<<6)|(d&0x3F);}
+   if((n==2&&cp<0x800)||(n==3&&cp<0x10000)||cp>0x10FFFF||(cp>=0xD800&&cp<=0xDFFF))return false;
+   i+=n+1;
+  } return true;
+ };
+ if(valid_utf8(raw))return raw;
+ // Fallback for legacy Russian/Baltic MSTS text saved as Windows-1251.
+ static constexpr unsigned short cp[128]={
+  0x0402,0x0403,0x201A,0x0453,0x201E,0x2026,0x2020,0x2021,0x20AC,0x2030,0x0409,0x2039,0x040A,0x040C,0x040B,0x040F,
+  0x0452,0x2018,0x2019,0x201C,0x201D,0x2022,0x2013,0x2014,0xFFFD,0x2122,0x0459,0x203A,0x045A,0x045C,0x045B,0x045F,
+  0x00A0,0x040E,0x045E,0x0408,0x00A4,0x0490,0x00A6,0x00A7,0x0401,0x00A9,0x0404,0x00AB,0x00AC,0x00AD,0x00AE,0x0407,
+  0x00B0,0x00B1,0x0406,0x0456,0x0491,0x00B5,0x00B6,0x00B7,0x0451,0x2116,0x0454,0x00BB,0x0458,0x0405,0x0455,0x0457,
+  0x0410,0x0411,0x0412,0x0413,0x0414,0x0415,0x0416,0x0417,0x0418,0x0419,0x041A,0x041B,0x041C,0x041D,0x041E,0x041F,
+  0x0420,0x0421,0x0422,0x0423,0x0424,0x0425,0x0426,0x0427,0x0428,0x0429,0x042A,0x042B,0x042C,0x042D,0x042E,0x042F,
+  0x0430,0x0431,0x0432,0x0433,0x0434,0x0435,0x0436,0x0437,0x0438,0x0439,0x043A,0x043B,0x043C,0x043D,0x043E,0x043F,
+  0x0440,0x0441,0x0442,0x0443,0x0444,0x0445,0x0446,0x0447,0x0448,0x0449,0x044A,0x044B,0x044C,0x044D,0x044E,0x044F
+ };
+ std::string out;
+ for(unsigned char c:raw){unsigned v=c<128?c:cp[c-128];if(v<128)out.push_back(char(v));else if(v<2048){out.push_back(char(0xC0|(v>>6)));out.push_back(char(0x80|(v&63)));}else{out.push_back(char(0xE0|(v>>12)));out.push_back(char(0x80|((v>>6)&63)));out.push_back(char(0x80|(v&63)));}}
+ return out;
 }
 std::vector<Node>parse_simisa(const std::string&text){auto t=tokenize(text);Parser p{t};std::vector<Node>r;while(p.p<t.size()){if(t[p.p]==")"||t[p.p]=="+")throw ParseError("Unexpected token at "+std::to_string(p.p));if(p.p+1<t.size()&&t[p.p+1]=="(")r.push_back(p.node());else{Node n;n.name="_RAW";n.values.push_back(t[p.p++]);r.push_back(std::move(n));}}return r;}
 std::vector<Node>parse_file(const std::filesystem::path&path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Cannot open file: "+path.string());std::vector<unsigned char>b((std::istreambuf_iterator<char>(f)),{});return parse_simisa(decode_text(b));}

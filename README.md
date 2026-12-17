@@ -12,7 +12,7 @@ Linux: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`; `cmake --build build -j
 
 The Windows build now includes `msts-rts-converter-gui.exe`. It lets you select an MSTS scenario folder, recursively finds `.act`, `.srv`, `.pat`, and `.con` files, and can generate structural JSON analysis reports for `.act` files in a chosen output folder.
 
-**Important:** this is the first GUI/inventory stage, not yet a completed MSTS-to-RTS exporter. The current parser supports text SIMISA and UTF-16 text decoding; full binary/compressed SIMISA decoding and runnable RTS scenario serialization are not implemented. Do not treat analysis JSON files as RTS scenario files.
+**Important:** this is the first GUI/inventory stage, not yet a completed MSTS-to-RTS exporter. The current parser supports UTF-8, Windows-1251 legacy text, and UTF-16 text decoding; full binary/compressed SIMISA decoding and runnable RTS scenario serialization are not implemented. The Win32 GUI uses Unicode controls and Segoe UI. Do not treat analysis JSON files as RTS scenario files.
 
 ## CLI
 

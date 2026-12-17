@@ -79,7 +79,6 @@ void analyze_activities() {
     wchar_t msg[180]; swprintf_s(msg,L"Аналіз завершено. Звітів: %zu; помилок: %zu. Це діагностика, не RTS-конвертація.",ok,failed);
     status(msg);
 }
-void add_label(HWND w,const wchar_t* t,int x,int y,int width=130) { CreateWindowW(L"STATIC",t,WS_CHILD|WS_VISIBLE,x?0:0,0,0,0,nullptr,nullptr,nullptr,nullptr); }
 LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_CREATE) {
         g_ui_font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
