@@ -48,6 +48,10 @@ int main(){
  assert(find_all(reparsed,"ShowMessage").size()==3);
  assert(find_all(reparsed,"SuccessfullyCompleteActivity").size()==1);
  assert(!converted.warnings.empty());
+ auto legacy_train=find_all(converted.nodes,"Train");
+ assert(legacy_train.size()==1);
+ for(const char* field : {"StartupSpeed","FinishSpeed","TrainEfficiency","TrainAcceleration","TrainMaxSpeed"})
+     assert(legacy_train[0]->first(field)!=nullptr);
 
  // Resolve the player's .srv links and merge ActivityObjects wagons into its .con.
  auto asset_root=std::filesystem::temp_directory_path()/"msts_rts_asset_test";
@@ -106,13 +110,17 @@ int main(){
  // Services section rather than guessing a separate <activity>.srv filename.
  auto modern_out=asset_root/"modern_out";
  auto modern_activity=parse_simisa(R"SIMISA(Tr_Activity (
-   Tr_Activity_Header ( RouteID ( TestRoute ) Name ( ModernActivity ) ActivityStarts ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 ) )
+   Tr_Activity_Header ( RouteID ( TestRoute ) Name ( ModernActivity )
+     ActivityStartsIn ( "StartStation" ) ActivityEndsIn ( "EndStation" )
+     ActivityStarts ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 )
+     PlayerStartsInTrain ( 3 0 1 3 ) PlayerStartsInTile ( -4788 14820 )
+     PlayerStartPosition ( -500.0 24.275 158.0 ) )
    Tr_Activity_File (
      Events ( )
      Services ( 0
        Service ( ID ( 1 ) Name ( ModernActivity ) Type ( PLAYER )
-         Path ( MainPath 1 ) ServiceStartup ( ServiceStarts ( SINGLE ) )
-         ServiceTrains ( 1 Train ( ID ( 1 ) Consist ( PlayerTrain 1 ) TrainServiceType ( FREIGHT ) TrainStartTime ( 15 0 0 ) ) )
+         Path ( "..\\1\\MainPath" 0 ) ServiceStartup ( ServiceStarts ( SINGLE ) )
+         ServiceTrains ( 1 Train ( ID ( 1 ) Consist ( "..\\1\\PlayerTrain" 0 ) TrainServiceType ( FREIGHT ) TrainStartTime ( 15 0 0 ) ) )
        )
      )
      ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) )
@@ -131,6 +139,16 @@ int main(){
  assert(find_all(modern_con,"Engine").size()==1 && find_all(modern_con,"Wagon").size()==1);
  auto modern_header=find_all(modern_result.nodes,"Tr_Activity_Header");
  assert(modern_header.size()==1 && modern_header[0]->first("ActivityStarts")->scalar()=="15:00:00");
+ assert(modern_header[0]->first("ActivityStartsIn")->scalar()=="StartStation");
+ assert(modern_header[0]->first("ActivityEndsIn")->scalar()=="EndStation");
+ assert(modern_header[0]->first("PlayerStartsInTrain")->values.size()==4);
+ assert(modern_header[0]->first("PlayerStartsInTrain")->values[0]=="3");
+ assert(modern_header[0]->first("PlayerStartsInTile")->values.size()==2);
+ assert(modern_header[0]->first("PlayerStartPosition")->values.size()==3);
+ auto normalized_path=find_all(modern_result.nodes,"Path");
+ auto normalized_consist=find_all(modern_result.nodes,"Consist");
+ assert(normalized_path.size()==1 && normalized_path[0]->values[0]=="MainPath" && normalized_path[0]->values[1]=="1");
+ assert(normalized_consist.size()==1 && normalized_consist[0]->values[0]=="PlayerTrain" && normalized_consist[0]->values[1]=="1");
  assert(std::filesystem::exists(modern_out/"MainPath.pat"));
  std::filesystem::remove_all(asset_root);
 
