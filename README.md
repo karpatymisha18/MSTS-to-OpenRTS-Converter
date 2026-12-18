@@ -10,9 +10,7 @@ Linux: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`; `cmake --build build -j
 
 ## Windows GUI
 
-The Windows build includes `msts-rts-converter-gui.exe`. It lets you select an MSTS scenario folder, recursively finds `.act`, `.srv`, `.pat`, and `.con` files, and can generate structural JSON analysis reports for `.act` files in a chosen output folder.
-
-The GUI inventory/analyzer is still diagnostic; the new first-pass scenario exporter is currently exposed through the CLI.
+The Windows build includes `msts-rts-converter-gui.exe`. The GUI can locate the MSTS `ROUTES` folder from the Windows registry or let you browse to a specific route folder, scan `.act`, `.srv`, `.pat`, `.trf`, and sibling `TRAINS/CONSISTS/*.con` assets, analyze ACT files, and convert scenarios directly from the window. Choose an output folder; the GUI writes converted `.rts.act` files, linked `.con` / `.pat` assets, and per-scenario warning reports there. When the selected folder is the global `ROUTES` folder, each ACT's `RouteID` is used to select its matching route subfolder when present.
 
 ## CLI
 
