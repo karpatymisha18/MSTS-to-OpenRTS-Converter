@@ -48,5 +48,39 @@ int main(){
  assert(find_all(reparsed,"ShowMessage").size()==3);
  assert(find_all(reparsed,"SuccessfullyCompleteActivity").size()==1);
  assert(!converted.warnings.empty());
+
+ // Resolve the player's .srv links and merge ActivityObjects wagons into its .con.
+ auto asset_root=std::filesystem::temp_directory_path()/"msts_rts_asset_test";
+ auto asset_out=asset_root/"out";
+ std::filesystem::remove_all(asset_root);
+ std::filesystem::create_directories(asset_root/"ROUTES"/"TestRoute"/"SERVICES");
+ std::filesystem::create_directories(asset_root/"ROUTES"/"TestRoute"/"PATHS");
+ std::filesystem::create_directories(asset_root/"TRAINS"/"CONSISTS");
+ Node srv; srv.name="Service_Definition";
+ Node cfg; cfg.name="Train_Config"; cfg.values={"PlayerTrain"}; srv.children.push_back(cfg);
+ Node pid; pid.name="PathID"; pid.values={"MainPath"}; srv.children.push_back(pid);
+ write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"SERVICES"/"TestRoute.srv",{srv},"SIMISA@@@@@@@@@@JINX0v0t______");
+ Node train; train.name="Train"; Node train_cfg; train_cfg.name="TrainCfg"; train_cfg.values={"PlayerTrain"};
+ Node next_uid; next_uid.name="NextWagonUID"; next_uid.values={"2"}; train_cfg.children.push_back(next_uid);
+ Node engine; engine.name="Engine"; Node engine_uid; engine_uid.name="UiD"; engine_uid.values={"0"}; engine.children.push_back(engine_uid);
+ Node engine_data; engine_data.name="EngineData"; engine_data.values={"LocoA","Loco"}; engine.children.push_back(engine_data);
+ train_cfg.children.push_back(engine); train.children.push_back(train_cfg);
+ write_simisa_file(asset_root/"TRAINS"/"CONSISTS"/"PlayerTrain.con",{train},"SIMISA@@@@@@@@@@JINX0D0t______");
+ Node path; path.name="TrackPath"; Node path_name; path_name.name="TrPathName"; path_name.values={"MainPath"}; path.children.push_back(path_name);
+ write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"PATHS"/"MainPath.pat",{path},"SIMISA@@@@@@@@@@JINX0P0t______");
+ auto asset_activity=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( TestRoute ) Name ( TestRoute ) PathID ( OldPath ) StartTime ( 15 0 0 ) Duration ( 3 0 ) ) Tr_Activity_File ( Events ( ) Player_Service_Definition ( TestRoute ) ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) ) ) ))SIMISA");
+ auto asset_result=convert_legacy_activity(asset_activity,asset_root,asset_out);
+ assert(!asset_result.nodes.empty());
+ auto asset_consists=find_all(asset_result.nodes,"Consist");
+ assert(asset_consists.size()==1 && asset_consists[0]->values[0]=="PlayerTrain");
+ auto asset_paths=find_all(asset_result.nodes,"Path");
+ assert(asset_paths.size()==1 && asset_paths[0]->values[0]=="MainPath");
+ auto merged=parse_file(asset_out/"PlayerTrain.con");
+ assert(find_all(merged,"Engine").size()==1 && find_all(merged,"Wagon").size()==1);
+ auto next=find_all(merged,"NextWagonUID");
+ assert(next.size()==1 && next[0]->scalar()=="3");
+ assert(std::filesystem::exists(asset_out/"MainPath.pat"));
+ std::filesystem::remove_all(asset_root);
+
  std::cout<<"All C++ parser, analyzer and converter tests passed\n";
 }
