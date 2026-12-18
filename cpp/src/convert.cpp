@@ -74,19 +74,17 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
     header_fields.push_back(make_node("ActivityStarts", {time_hms(child(header, "StartTime"), "15:00:00")}));
     result.nodes.push_back(make_node("Tr_Activity_Header", {}, std::move(header_fields)));
 
-    std::vector<Node> global_events;
-    int global_id = 1;
-    for (const Node* e : events->all("EventCategoryTime")) {
-        const std::string id = value(child(e, "ID"), std::to_string(global_id));
-        const std::string seconds = value(child(e, "Time"), "0");
-        Node action = make_node("ActivateByTimer", {}, {make_node("Time", {seconds})});
-        global_events.push_back(service_event(id, action, message_outcome(*e), child(e, "Activation_Level")));
-        ++global_id;
-    }
-    result.nodes.push_back(make_node("GlobalEvents", {std::to_string(global_events.size())}, std::move(global_events)));
-
+    // Legacy time and location triggers belong to the player's service event chain.
+    // The RTS reference uses ActivateByTimer inside ServiceEvents, not as a GlobalEvents action.
     std::vector<Node> player_events;
     int generated_id = 1;
+    for (const Node* e : events->all("EventCategoryTime")) {
+        const std::string id = value(child(e, "ID"), std::to_string(generated_id));
+        const std::string seconds = value(child(e, "Time"), "0");
+        Node action = make_node("ActivateByTimer", {}, {make_node("Time", {seconds})});
+        player_events.push_back(service_event(id, action, message_outcome(*e), child(e, "Activation_Level")));
+        ++generated_id;
+    }
     for (const Node* e : events->all("EventCategoryLocation")) {
         const Node* loc = child(e, "Location");
         if (!loc || loc->values.size() < 5) {
@@ -102,6 +100,8 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
                                               action, message_outcome(*e), child(e, "Activation_Level")));
         ++generated_id;
     }
+
+    result.nodes.push_back(make_node("GlobalEvents", {"0"}));
 
     const std::string scenario_name = value(child(header, "Name"), "ConvertedActivity");
     const std::string path_id = value(child(header, "PathID"), "");
