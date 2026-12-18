@@ -104,8 +104,34 @@ std::string serialize_simisa(const std::vector<Node>& nodes, const std::string& 
 void write_simisa_file(const std::filesystem::path& path, const std::vector<Node>& nodes, const std::string& header) {
  std::ofstream out(path, std::ios::binary);
  if (!out) throw std::runtime_error("Cannot write file: " + path.string());
- const auto text = serialize_simisa(nodes, header);
- out.write(text.data(), static_cast<std::streamsize>(text.size()));
+ const std::string text = serialize_simisa(nodes, header);
+ // The supplied working RTS activity is UTF-16 LE with a BOM. Emit the same
+ // encoding so Cyrillic text and the SIMISA header match the reference format.
+ const unsigned char bom[2] = {0xff, 0xfe};
+ out.write(reinterpret_cast<const char*>(bom), 2);
+ auto put16 = [&](unsigned value) {
+  const char bytes[2] = {static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff)};
+  out.write(bytes, 2);
+ };
+ for (size_t i = 0; i < text.size();) {
+  const unsigned char lead = static_cast<unsigned char>(text[i]);
+  unsigned cp = 0; size_t count = 0;
+  if (lead < 0x80) { cp = lead; count = 1; }
+  else if ((lead & 0xe0) == 0xc0 && i + 1 < text.size()) {
+   cp = ((lead & 0x1f) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3f); count = 2;
+  } else if ((lead & 0xf0) == 0xe0 && i + 2 < text.size()) {
+   cp = ((lead & 0x0f) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3f) << 6) |
+        (static_cast<unsigned char>(text[i + 2]) & 0x3f); count = 3;
+  } else if ((lead & 0xf8) == 0xf0 && i + 3 < text.size()) {
+   cp = ((lead & 0x07) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3f) << 12) |
+        ((static_cast<unsigned char>(text[i + 2]) & 0x3f) << 6) |
+        (static_cast<unsigned char>(text[i + 3]) & 0x3f); count = 4;
+  } else { throw std::runtime_error("Invalid UTF-8 while writing SIMISA file"); }
+  i += count;
+  if (cp == '\\n') { put16('\\r'); put16('\\n'); }
+  else if (cp <= 0xffff) put16(cp);
+  else { cp -= 0x10000; put16(0xd800 + (cp >> 10)); put16(0xdc00 + (cp & 0x3ff)); }
+ }
  if (!out) throw std::runtime_error("Failed while writing file: " + path.string());
 }
 
