@@ -25,6 +25,21 @@ Node* find_mutable(Node& n, const std::string& name) {
     for (auto& c : n.children) if (auto* found = find_mutable(c, name)) return found;
     return nullptr;
 }
+void find_mutable_all(Node& n, const std::string& name, std::vector<Node*>& out) {
+    if (n.name == name) out.push_back(&n);
+    for (auto& c : n.children) find_mutable_all(c, name, out);
+}
+std::string scenario_asset_id(std::string reference) {
+    std::replace(reference.begin(), reference.end(), '\\', '/');
+    return std::filesystem::path(reference).filename().stem().string();
+}
+void set_scenario_reference(Node& reference, const std::string& id) {
+    if (reference.values.empty()) reference.values.push_back(id);
+    else reference.values[0] = id;
+    // Location index 1 means the file is stored in the scenario directory.
+    if (reference.values.size() < 2) reference.values.push_back("1");
+    else reference.values[1] = "1";
+}
 std::optional<std::filesystem::path> find_asset_file(
     const std::filesystem::path& root, const std::string& filename) {
     if (root.empty() || filename.empty()) return std::nullopt;
@@ -160,14 +175,30 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
         return result;
     }
 
+    // Preserve the RTS 0.44 fields that control player placement and activity context.
+    const std::set<std::string> supported_header_fields = {
+        "RouteID", "Name", "Description", "Briefing", "CompleteActivity",
+        "Type", "Mode", "ActivityStartsIn", "ActivityEndsIn", "Duration",
+        "Difficulty", "Season", "Weather", "Animals", "Workers", "FuelWater",
+        "FuelCoal", "FuelDiesel", "ActivityStarts", "PlayerStartsInTrain",
+        "PlayerStartsInTile", "PlayerStartPosition"
+    };
     std::vector<Node> header_fields;
-    for (const char* key : {"RouteID", "Name", "Description"}) {
-        if (const Node* n = child(header, key)) header_fields.push_back(*n);
+    for (const auto& field : header->children) {
+        if (!supported_header_fields.count(field.name)) continue;
+        Node copy = field;
+        if (field.name == "Duration" &&
+            (field.values.empty() || field.values.front().find(':') == std::string::npos))
+            copy.values = {time_hms(&field, "03:15")};
+        else if (field.name == "ActivityStarts")
+            copy.values = {time_hms(&field, "15:00:00")};
+        header_fields.push_back(std::move(copy));
     }
-    header_fields.push_back(make_node("Duration", {time_hms(child(header, "Duration"), "03:15:00")}));
-    header_fields.push_back(make_node("Season", {value(child(header, "Season"), "1")}));
-    header_fields.push_back(make_node("Weather", {value(child(header, "Weather"), "0")}));
-    header_fields.push_back(make_node("ActivityStarts", {time_hms(child(header, "ActivityStarts") ? child(header, "ActivityStarts") : child(header, "StartTime"), "15:00:00")}));
+    if (!child(header, "Duration")) header_fields.push_back(make_node("Duration", {"03:15"}));
+    if (!child(header, "Season")) header_fields.push_back(make_node("Season", {"1"}));
+    if (!child(header, "Weather")) header_fields.push_back(make_node("Weather", {"0"}));
+    if (!child(header, "ActivityStarts"))
+        header_fields.push_back(make_node("ActivityStarts", {time_hms(child(header, "StartTime"), "15:00:00")}));
     result.nodes.push_back(make_node("Tr_Activity_Header", {}, std::move(header_fields)));
 
     // Legacy time and location triggers belong to the player's service event chain.
@@ -232,17 +263,19 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
             ++service_count;
             const std::string service_type = value(child(service, "Type"), "");
             const bool is_player = service_type == "PLAYER" || service_type == "Player" || service_type == "player";
-            if (is_player) player_service_resolved = true;
-
-            const auto consist_refs = find_all(service->children, "Consist");
-            for (const Node* ref : consist_refs) {
+            bool player_consist_ok = false;
+            bool player_path_ok = false;
+            std::vector<Node*> consist_refs;
+            find_mutable_all(*service, "Consist", consist_refs);
+            for (Node* ref : consist_refs) {
                 if (ref->values.empty()) continue;
-                const std::string id = ref->values.front();
+                const std::string original_ref = ref->values.front();
+                const std::string id = scenario_asset_id(original_ref);
                 if (is_player) consist_id = id;
-                const auto con_file = find_asset_file(route_root, id + ".con");
+                const auto con_file = find_asset_file(route_root, original_ref + ".con");
                 if (!con_file) {
                     result.warnings.push_back("Для служби " + value(child(service, "Name"), "?") +
-                        " не знайдено склад " + id + ".con.");
+                        " не знайдено склад " + original_ref + ".con.");
                     continue;
                 }
                 auto con_nodes = parse_file(*con_file);
@@ -253,25 +286,35 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                     if (added)
                         result.warnings.push_back("До PLAYER-складу " + id + ".con додано " +
                             std::to_string(added) + " вагонів з ActivityObjects.");
+                    player_consist_ok = true;
                 }
-                const auto out_con = target_dir / (std::filesystem::path(id).filename().string() + ".con");
-                write_simisa_file(out_con, con_nodes, "SIMISA@@@@@@@@@@JINX0D0t______");
+                write_simisa_file(target_dir / (id + ".con"), con_nodes, "SIMISA@@@@@@@@@@JINX0D0t______");
+                set_scenario_reference(*ref, id);
             }
-
-            const auto path_refs = find_all(service->children, "Path");
-            for (const Node* ref : path_refs) {
+            std::vector<Node*> path_refs;
+            find_mutable_all(*service, "Path", path_refs);
+            for (Node* ref : path_refs) {
                 if (ref->values.empty()) continue;
-                const std::string id = ref->values.front();
+                const std::string original_ref = ref->values.front();
+                const std::string id = scenario_asset_id(original_ref);
                 if (is_player) path_id = id;
-                const auto pat_file = find_asset_file(route_root, id + ".pat");
+                const auto pat_file = find_asset_file(route_root, original_ref + ".pat");
                 if (!pat_file) {
                     result.warnings.push_back("Для служби " + value(child(service, "Name"), "?") +
-                        " не знайдено маршрут " + id + ".pat.");
+                        " не знайдено маршрут " + original_ref + ".pat.");
                     continue;
                 }
-                const auto pat_nodes = parse_file(*pat_file);
-                const auto out_pat = target_dir / (std::filesystem::path(id).filename().string() + ".pat");
-                write_simisa_file(out_pat, pat_nodes, "SIMISA@@@@@@@@@@JINX0P0t______");
+                write_simisa_file(target_dir / (id + ".pat"), parse_file(*pat_file),
+                                  "SIMISA@@@@@@@@@@JINX0P0t______");
+                set_scenario_reference(*ref, id);
+                if (is_player) player_path_ok = true;
+            }
+            if (is_player) {
+                player_service_resolved = player_service_resolved || (player_consist_ok && player_path_ok);
+                if (!player_consist_ok || !player_path_ok)
+                    result.warnings.push_back("PLAYER service знайдено, але залежності не повні: склад=" +
+                        std::string(player_consist_ok ? "OK" : "відсутній") + ", маршрут=" +
+                        std::string(player_path_ok ? "OK" : "відсутній") + ".");
             }
 
             if (is_player) {
@@ -308,29 +351,41 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                 const auto definitions = find_all(service_nodes, "Service_Definition");
                 if (!definitions.empty()) {
                     const Node* definition = definitions.front();
-                    legacy_consist_id = value(child(definition, "Train_Config"), "");
-                    legacy_path_id = value(child(definition, "PathID"), "");
-                    player_service_resolved = !legacy_consist_id.empty() && !legacy_path_id.empty();
-                    const auto con_file = find_asset_file(route_root, legacy_consist_id + ".con");
+                    const std::string source_consist = value(child(definition, "Train_Config"), "");
+                    const std::string source_path = value(child(definition, "PathID"), "");
+                    legacy_consist_id = scenario_asset_id(source_consist);
+                    legacy_path_id = scenario_asset_id(source_path);
+                    bool legacy_consist_ok = false;
+                    bool legacy_path_ok = false;
+                    const auto con_file = find_asset_file(route_root, source_consist + ".con");
                     if (con_file) {
                         auto con_nodes = parse_file(*con_file);
                         merged_wagons = merge_activity_wagons(con_nodes, child(file, "ActivityObjects"));
                         write_simisa_file(target_dir / (legacy_consist_id + ".con"), con_nodes,
                                           "SIMISA@@@@@@@@@@JINX0D0t______");
+                        legacy_consist_ok = true;
                     } else result.warnings.push_back("Не знайдено склад " + legacy_consist_id + ".con.");
-                    const auto pat_file = find_asset_file(route_root, legacy_path_id + ".pat");
-                    if (pat_file) write_simisa_file(target_dir / (legacy_path_id + ".pat"),
-                        parse_file(*pat_file), "SIMISA@@@@@@@@@@JINX0P0t______");
-                    else result.warnings.push_back("Не знайдено маршрут " + legacy_path_id + ".pat.");
+                    const auto pat_file = find_asset_file(route_root, source_path + ".pat");
+                    if (pat_file) {
+                        write_simisa_file(target_dir / (legacy_path_id + ".pat"), parse_file(*pat_file),
+                                          "SIMISA@@@@@@@@@@JINX0P0t______");
+                        legacy_path_ok = true;
+                    } else result.warnings.push_back("Не знайдено маршрут " + legacy_path_id + ".pat.");
+                    player_service_resolved = legacy_consist_ok && legacy_path_ok;
                 }
             }
         }
         std::vector<Node> train_fields{
             make_node("ID", {"1"}),
             make_node("Consist", {legacy_consist_id, "1"}),
-            make_node("TrainServiceType", {"FREIGHT"}),
             make_node("TrainStartTime", {time_hms(child(header, "ActivityStarts") ?
-                child(header, "ActivityStarts") : child(header, "StartTime"), "15:00:00")})
+                child(header, "ActivityStarts") : child(header, "StartTime"), "15:00:00")}),
+            make_node("StartupSpeed", {"0.0"}),
+            make_node("FinishSpeed", {"0.0"}),
+            make_node("TrainEfficiency", {"1.0"}),
+            make_node("TrainAcceleration", {"0.15", "0.4"}),
+            make_node("TrainMaxSpeed", {"30.0"}),
+            make_node("TrainServiceType", {"FREIGHT"})
         };
         Node train = make_node("Train", {}, std::move(train_fields));
         Node trains = make_node("ServiceTrains", {"1"}, {std::move(train)});
