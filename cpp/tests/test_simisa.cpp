@@ -150,6 +150,22 @@ int main(){
  assert(normalized_path.size()==1 && normalized_path[0]->values[0]=="MainPath" && normalized_path[0]->values[1]=="1");
  assert(normalized_consist.size()==1 && normalized_consist[0]->values[0]=="PlayerTrain" && normalized_consist[0]->values[1]=="1");
  assert(std::filesystem::exists(modern_out/"MainPath.pat"));
+
+ // A PLAYER service with missing .con/.pat dependencies must not be reported
+ // as resolved merely because its Type is PLAYER.
+ auto broken_activity=modern_activity;
+ auto rename_missing_refs=[&](auto&& self, Node& node)->void {
+     if(node.name=="Path" && !node.values.empty()) node.values[0]="MissingPath";
+     if(node.name=="Consist" && !node.values.empty()) node.values[0]="MissingConsist";
+     for(auto& nested : node.children) self(self,nested);
+ };
+ for(auto& node : broken_activity) rename_missing_refs(rename_missing_refs,node);
+ auto broken_result=convert_legacy_activity(broken_activity,asset_root/"ROUTES"/"TestRoute",asset_root/"broken_out");
+ bool dependency_warning=false;
+ for(const auto& warning : broken_result.warnings)
+     if(warning.find("залежності не повні")!=std::string::npos) dependency_warning=true;
+ assert(dependency_warning);
+
  std::filesystem::remove_all(asset_root);
 
  std::cout<<"All C++ parser, analyzer and converter tests passed\n";
