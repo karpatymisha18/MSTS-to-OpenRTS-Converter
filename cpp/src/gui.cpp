@@ -42,46 +42,89 @@ void browse(HWND edit) {
     if(id) { wchar_t path[MAX_PATH]{}; if(SHGetPathFromIDListW(id,path)) SetWindowTextW(edit,path); CoTaskMemFree(id); }
 }
 void scan() {
-    g_found.clear(); SendMessageW(g_files,LB_RESETCONTENT,0,0);
-    fs::path root(control_text(g_source));
-    if(!fs::is_directory(root)) { status(L"Вкажіть наявну папку маршруту MSTS."); return; }
-    const std::vector<std::wstring> exts={L".act",L".srv",L".pat",L".con",L".trf"};
+    g_found.clear();
+    SendMessageW(g_files,LB_RESETCONTENT,0,0);
+    fs::path selected(control_text(g_source));
+    if(!fs::is_directory(selected)) {
+        status(L"Вкажіть наявну папку MSTS, ROUTES, маршруту або TRAINS.");
+        return;
+    }
+
+    auto lower=[](std::wstring s) {
+        std::transform(s.begin(),s.end(),s.begin(),[](wchar_t ch){return (wchar_t)towlower(ch);});
+        return s;
+    };
+    const auto leaf=lower(selected.filename().wstring());
+    fs::path gameRoot=selected;
+    fs::path routeRoot;
+    if(leaf==L"routes") {
+        gameRoot=selected.parent_path();
+        routeRoot=selected;
+    } else if(leaf==L"trains" || leaf==L"consists") {
+        gameRoot=(leaf==L"trains" ? selected.parent_path() : selected.parent_path().parent_path());
+        routeRoot=gameRoot/L"ROUTES";
+    } else if(lower(selected.parent_path().filename().wstring())==L"routes") {
+        gameRoot=selected.parent_path().parent_path();
+        routeRoot=selected;
+    } else if(fs::is_directory(selected/L"ROUTES")) {
+        gameRoot=selected;
+        routeRoot=selected/L"ROUTES";
+    } else {
+        // Fallback for a route folder outside the usual MSTS directory layout.
+        routeRoot=selected;
+        gameRoot=selected.parent_path().parent_path();
+    }
+
+    const std::vector<std::wstring> exts={
+        L".act",L".srv",L".pat",L".con",L".trf",
+        L".tdb",L".rdb",L".trk",L".eng",L".wag",L".ref"
+    };
     std::set<fs::path> seen;
+    size_t scanErrors=0;
     auto scan_folder=[&](const fs::path& folder) {
         if(!fs::is_directory(folder)) return;
         std::error_code ec;
         fs::recursive_directory_iterator it(folder,fs::directory_options::skip_permission_denied,ec), finish;
-        for(;it!=finish;it.increment(ec)) {
-            if(ec) { ec.clear(); continue; }
-            if(!it->is_regular_file(ec)) continue;
-            auto ext=it->path().extension().wstring();
-            std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t ch){return (wchar_t)towlower(ch);});
-            if(std::find(exts.begin(),exts.end(),ext)==exts.end()) continue;
-            auto full=it->path().lexically_normal();
-            if(!seen.insert(full).second) continue;
-            g_found.push_back(full);
-            auto rel=full.lexically_relative(root);
-            std::wstring display=rel.empty()?full.wstring():rel.wstring();
-            SendMessageW(g_files,LB_ADDSTRING,0,(LPARAM)display.c_str());
+        if(ec) { ++scanErrors; ec.clear(); }
+        while(it!=finish) {
+            const fs::directory_entry entry=*it;
+            std::error_code fileEc;
+            if(entry.is_regular_file(fileEc) && !fileEc) {
+                auto ext=lower(entry.path().extension().wstring());
+                if(std::find(exts.begin(),exts.end(),ext)!=exts.end()) {
+                    auto full=entry.path().lexically_normal();
+                    if(seen.insert(full).second) {
+                        g_found.push_back(full);
+                        auto rel=full.lexically_relative(gameRoot);
+                        std::wstring display=rel.empty()?full.wstring():rel.wstring();
+                        SendMessageW(g_files,LB_ADDSTRING,0,(LPARAM)display.c_str());
+                    }
+                }
+            } else if(fileEc) ++scanErrors;
+            it.increment(ec);
+            if(ec) { ++scanErrors; ec.clear(); }
         }
     };
-    scan_folder(root);
-    // Consists are normally stored beside ROUTES, outside an individual route folder.
-    const fs::path game_root = root.filename()==L"ROUTES" ? root.parent_path() :
-        (root.parent_path().filename()==L"ROUTES" ? root.parent_path().parent_path() : root);
-    scan_folder(game_root/L"TRAINS"/L"CONSISTS");
-    wchar_t msg[220];
+
+    // Search route data and train consists independently. This also works when
+    // the user selected ROUTES, one route, TRAINS, or CONSISTS in the dialog.
+    if(fs::is_directory(routeRoot)) scan_folder(routeRoot);
+    else scan_folder(selected);
+    const fs::path consistsRoot=gameRoot/L"TRAINS"/L"CONSISTS";
+    scan_folder(consistsRoot);
+
     const auto count_ext=[&](const wchar_t* wanted) {
-        return std::count_if(g_found.begin(),g_found.end(),[&](const fs::path& p){
-            auto e=p.extension().wstring();
-            std::transform(e.begin(),e.end(),e.begin(),[](wchar_t ch){return (wchar_t)towlower(ch);});
-            return e==wanted;
+        return std::count_if(g_found.begin(),g_found.end(),[&](const fs::path& p) {
+            return lower(p.extension().wstring())==wanted;
         });
     };
-    swprintf_s(msg,L"Файлів: %zu | ACT: %zu | SRV: %zu | PAT: %zu | CON: %zu | TRF: %zu",
-        g_found.size(),count_ext(L".act"),count_ext(L".srv"),count_ext(L".pat"),count_ext(L".con"),count_ext(L".trf"));
+    wchar_t msg[360];
+    swprintf_s(msg,L"Знайдено: %zu | ACT: %zu | SRV: %zu | PAT: %zu | CON: %zu | TRF: %zu | TDB: %zu | RDB: %zu | помилок читання: %zu",
+        g_found.size(),count_ext(L".act"),count_ext(L".srv"),count_ext(L".pat"),
+        count_ext(L".con"),count_ext(L".trf"),count_ext(L".tdb"),count_ext(L".rdb"),scanErrors);
     status(msg);
-    EnableWindow(g_analyze,TRUE); EnableWindow(g_convert,TRUE);
+    EnableWindow(g_analyze,TRUE);
+    EnableWindow(g_convert,TRUE);
 }
 void convert_activities() {
     fs::path outRoot(control_text(g_output));
