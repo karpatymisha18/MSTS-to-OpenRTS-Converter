@@ -35,7 +35,7 @@ int main(){
 
  auto s=parse_simisa("Tr_Activity_Header ( RouteID ( Stepanovka ) Name ( \"Перевозчик\" ) ) GlobalEvents ( EventCategoryTime ( DisplayMessage ( \"Старт\" ) Time ( 3600 ) ) ) EnvironmentConditions ( Weather ( 0 ) ) Services ( Service ( ServiceEvents ( EventCategoryLocation ( ReachLocation ( 10 ) ) ) ) )");
  auto report=analyze_activity_json(s,"sample.act");assert(report.find("\"format\": \"RTS/SIMISA\"")!=std::string::npos);assert(report.find("\"RouteID\": \"Stepanovka\"")!=std::string::npos);assert(report.find("\"Name\": \"Перевозчик\"")!=std::string::npos);assert(report.find("\"EventCategoryTime\": 1")!=std::string::npos);assert(report.find("\"EventCategoryLocation\": 1")!=std::string::npos);assert(report.find("\"DisplayMessage\"")!=std::string::npos);
- auto legacy=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( Zilupe ) Name ( Freight ) Briefing ( "Briefing text" ) PathID ( FreightPath ) StartTime ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 ) ) Tr_Activity_File ( Events ( EventCategoryTime ( ID ( 1 ) Activation_Level ( 1 ) Time ( 30 ) Outcomes ( DisplayMessage ( "Start" ) ) ) EventCategoryLocation ( ID ( 2 ) Activation_Level ( 1 ) Location ( -1 2 3 4 10 ) TriggerOnStop ( 1 ) Outcomes ( DisplayMessage ( "Arrived" ) ActivitySuccess ( ) ) ) EventCategoryAction ( EventTypeAllStops ( ) ID ( 0 ) ) ) Player_Service_Definition ( Freight ) Traffic_Definition ( Traffic ) ActivityObjects ( TrainCfg ( ) ) ) ))SIMISA");
+ auto legacy=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( Zilupe ) Name ( Freight ) Briefing ( "Briefing text" ) PathID ( FreightPath ) StartTime ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 ) ) Tr_Activity_File ( Events ( EventCategoryTime ( ID ( 1 ) Activation_Level ( 1 ) Time ( 30 ) Outcomes ( DisplayMessage ( "Start" ) ) ) EventCategoryLocation ( ID ( 2 ) Activation_Level ( 1 ) Location ( -1 2 3 4 5 ) Radius ( 10 ) TriggerOnStop ( 1 ) Outcomes ( DisplayMessage ( "Arrived" ) ActivitySuccess ( ) ) ) EventCategoryAction ( EventTypeAllStops ( ) ID ( 0 ) ) ) Player_Service_Definition ( Freight ) Traffic_Definition ( Traffic ) ActivityObjects ( TrainCfg ( ) ) ) ))SIMISA");
  auto converted=convert_legacy_activity(legacy);
  assert(converted.nodes.size()==3);
  assert(converted.nodes[0].name=="Tr_Activity_Header");
@@ -44,12 +44,23 @@ int main(){
  auto converted_text=serialize_simisa(converted.nodes);
  auto reparsed=parse_simisa(converted_text);
  assert(find_all(reparsed,"ReachLocation").size()==1);
- assert(find_all(reparsed,"ActivateByTimer").size()==1);
+ auto reach=find_all(reparsed,"ReachLocation");
+ assert(reach[0]->first("Location")->values.size()==5);
+ assert(reach[0]->first("Location")->values[4]=="5");
+ assert(reach[0]->first("Radius")->scalar()=="10");
+ assert(reach[0]->first("SpeedNotAbove")->scalar()=="0.1");
+ assert(find_all(reparsed,"ActivateOnTime").size()==1);
+ auto absolute_time=find_all(reparsed,"ActivateOnTime");
+ assert(absolute_time[0]->first("Time")->scalar()=="00:00:30");
+ assert(find_all(reparsed,"ActivateByTimer").empty());
  assert(find_all(reparsed,"ShowMessage").size()==3);
  assert(find_all(reparsed,"SuccessfullyCompleteActivity").size()==1);
  assert(!converted.warnings.empty());
  auto legacy_train=find_all(converted.nodes,"Train");
  assert(legacy_train.size()==1);
+ auto legacy_player_start=find_all(converted.nodes,"PlayerStartsInTrain");
+ assert(legacy_player_start.size()==1);
+ assert(legacy_player_start[0]->values==std::vector<std::string>({"1","1","0","2"}));
  for(const char* field : {"StartupSpeed","FinishSpeed","TrainEfficiency","TrainAcceleration","TrainMaxSpeed"})
      assert(legacy_train[0]->first(field)!=nullptr);
 
