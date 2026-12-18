@@ -101,6 +101,37 @@ int main(){
  assert(asset_services.size()==2);
  auto traffic_types=find_all(asset_result.nodes,"Type");
  assert(traffic_types.size()==2 && traffic_types[1]->scalar()=="TRAFFIC");
+
+ // Modern MSTS ACT: take PLAYER/TRAFFIC services directly from the ACT's
+ // Services section rather than guessing a separate <activity>.srv filename.
+ auto modern_out=asset_root/"modern_out";
+ auto modern_activity=parse_simisa(R"SIMISA(Tr_Activity (
+   Tr_Activity_Header ( RouteID ( TestRoute ) Name ( ModernActivity ) ActivityStarts ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 ) )
+   Tr_Activity_File (
+     Events ( )
+     Services ( 0
+       Service ( ID ( 1 ) Name ( ModernActivity ) Type ( PLAYER )
+         Path ( MainPath 1 ) ServiceStartup ( ServiceStarts ( SINGLE ) )
+         ServiceTrains ( 1 Train ( ID ( 1 ) Consist ( PlayerTrain 1 ) TrainServiceType ( FREIGHT ) TrainStartTime ( 15 0 0 ) ) )
+       )
+     )
+     ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) )
+   )
+ ))SIMISA");
+ auto modern_result=convert_legacy_activity(modern_activity,asset_root/"ROUTES"/"TestRoute",modern_out);
+ auto modern_services=find_all(modern_result.nodes,"Service");
+ assert(modern_services.size()==1);
+ auto modern_types=find_all(modern_result.nodes,"Type");
+ assert(modern_types.size()==1 && modern_types[0]->scalar()=="PLAYER");
+ auto modern_consists=find_all(modern_result.nodes,"Consist");
+ assert(modern_consists.size()==1 && modern_consists[0]->values[0]=="PlayerTrain");
+ auto modern_paths=find_all(modern_result.nodes,"Path");
+ assert(modern_paths.size()==1 && modern_paths[0]->values[0]=="MainPath");
+ auto modern_con=parse_file(modern_out/"PlayerTrain.con");
+ assert(find_all(modern_con,"Engine").size()==1 && find_all(modern_con,"Wagon").size()==1);
+ auto modern_header=find_all(modern_result.nodes,"Tr_Activity_Header");
+ assert(modern_header.size()==1 && modern_header[0]->first("ActivityStarts")->scalar()=="15:00:00");
+ assert(std::filesystem::exists(modern_out/"MainPath.pat"));
  std::filesystem::remove_all(asset_root);
 
  std::cout<<"All C++ parser, analyzer and converter tests passed\n";
