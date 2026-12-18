@@ -312,7 +312,6 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                 write_simisa_file(target_dir / (id + ".pat"), parse_file(*pat_file),
                                   "SIMISA@@@@@@@@@@JINX0P0t______");
                 set_scenario_reference(*ref, id);
-                if (is_player) player_path_ok = true;
             }
             if (is_player) {
                 player_service_resolved = player_service_resolved || (player_consist_ok && player_path_ok);
