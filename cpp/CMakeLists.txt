@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(MSTS_to_OpenRTS_Converter VERSION 0.2.0 LANGUAGES CXX)
 option(MSTS_RTS_BUILD_TESTS "Build parser tests" ON)
-add_library(msts_rts_core src/simisa.cpp src/analyze.cpp src/route.cpp src/registry.cpp)
+add_library(msts_rts_core src/simisa.cpp src/analyze.cpp src/convert.cpp src/route.cpp src/registry.cpp)
 target_include_directories(msts_rts_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(msts_rts_core PUBLIC cxx_std_20)
 if(MSVC)
