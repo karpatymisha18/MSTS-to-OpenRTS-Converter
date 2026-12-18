@@ -94,7 +94,16 @@ void convert_activities() {
         if(ext!=L".act") continue;
         try {
             auto tree=msts_rts::parse_file(p);
-            auto converted=msts_rts::convert_legacy_activity(tree,fs::path(control_text(g_source)),outRoot);
+            fs::path routeRoot(control_text(g_source));
+            const auto headers=msts_rts::find_all(tree,"Tr_Activity_Header");
+            if(!headers.empty()) {
+                if(const auto* routeId=headers.front()->first("RouteID")) {
+                    const fs::path routeFolder(routeId->scalar());
+                    const fs::path candidate=routeRoot/routeFolder;
+                    if(fs::is_directory(candidate)) routeRoot=candidate;
+                }
+            }
+            auto converted=msts_rts::convert_legacy_activity(tree,routeRoot,outRoot);
             if(converted.nodes.empty()) throw std::runtime_error("unsupported ACT structure");
             auto dest=outRoot/(p.stem().wstring()+L".rts.act");
             msts_rts::write_simisa_file(dest,converted.nodes);
