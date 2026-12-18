@@ -3,6 +3,9 @@
 #include <iomanip>
 #include <fstream>
 #include <sstream>
+#include <set>
+#include <optional>
+#include <system_error>
 
 namespace msts_rts {
 namespace {
@@ -16,6 +19,61 @@ const Node* child(const Node* n, const std::string& key) {
 std::string value(const Node* n, const std::string& fallback = {}) {
     return n ? n->scalar(fallback) : fallback;
 }
+
+std::string node_value(const Node* n, const std::string& fallback = {}) {
+    return n ? n->scalar(fallback) : fallback;
+}
+Node* find_mutable(Node& n, const std::string& name) {
+    if (n.name == name) return &n;
+    for (auto& c : n.children) if (auto* found = find_mutable(c, name)) return found;
+    return nullptr;
+}
+std::optional<std::filesystem::path> find_asset_file(
+    const std::filesystem::path& root, const std::string& filename) {
+    if (root.empty() || filename.empty() || !std::filesystem::exists(root)) return std::nullopt;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; it != end && !ec; it.increment(ec)) {
+        if (it->is_regular_file(ec) && it->path().filename() == std::filesystem::path(filename).filename())
+            return it->path();
+    }
+    return std::nullopt;
+}
+std::size_t merge_activity_wagons(std::vector<Node>& consist, const Node* activity_objects) {
+    if (!activity_objects) return 0;
+    Node* cfg = nullptr;
+    for (auto& root : consist) if ((cfg = find_mutable(root, "TrainCfg"))) break;
+    if (!cfg) return 0;
+    std::set<std::string> uids;
+    std::size_t next_uid = 0;
+    for (const auto& item : cfg->children) {
+        if (item.name != "Engine" && item.name != "Wagon") continue;
+        if (const Node* uid = item.first("UiD")) {
+            const std::string id = uid->scalar();
+            uids.insert(id);
+            try { next_uid = std::max(next_uid, static_cast<std::size_t>(std::stoull(id) + 1)); } catch (...) {}
+        }
+    }
+    std::size_t added = 0;
+    for (const Node* wagon : find_all(activity_objects->children, "Wagon")) {
+        const Node* uid = wagon->first("UiD");
+        const std::string id = uid ? uid->scalar() : std::string{};
+        if (!id.empty() && uids.count(id)) continue;
+        cfg->children.push_back(*wagon);
+        if (!id.empty()) {
+            uids.insert(id);
+            try { next_uid = std::max(next_uid, static_cast<std::size_t>(std::stoull(id) + 1)); } catch (...) {}
+        }
+        ++added;
+    }
+    for (auto& item : cfg->children) {
+        if (item.name == "NextWagonUID") {
+            item.values = {std::to_string(next_uid)};
+            break;
+        }
+    }
+    return added;
+}
+
 std::string time_hms(const Node* n, const std::string& fallback) {
     if (!n || n->values.empty()) return fallback;
     std::vector<int> parts;
@@ -57,7 +115,9 @@ Node service_event(const std::string& id, const Node& action, const Node& outcom
 }
 }
 
-ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
+ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
+        const std::filesystem::path& route_root,
+        const std::filesystem::path& output_dir) {
     ScenarioConversion result;
     const auto roots = find_all(source, "Tr_Activity");
     const Node* legacy = roots.empty() ? nullptr : roots.front();
@@ -119,8 +179,54 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
     result.nodes.push_back(make_node("GlobalEvents", {std::to_string(global_events.size())}, std::move(global_events)));
 
     const std::string scenario_name = value(child(header, "Name"), "ConvertedActivity");
-    const std::string path_id = value(child(header, "PathID"), "");
-    const std::string consist_id = scenario_name;
+    std::string path_id = value(child(header, "PathID"), "");
+    std::string consist_id = scenario_name;
+    std::size_t merged_wagons = 0;
+    bool player_service_resolved = false;
+    if (!route_root.empty()) {
+        const auto service_file = find_asset_file(route_root, scenario_name + ".srv");
+        if (!service_file) {
+            result.warnings.push_back("Не знайдено " + scenario_name + ".srv у каталозі маршруту; PLAYER service залишено без перевіреної прив'язки.");
+        } else {
+            const auto service_nodes = parse_file(*service_file);
+            const auto definitions = find_all(service_nodes, "Service_Definition");
+            if (definitions.empty()) {
+                result.warnings.push_back("Файл " + service_file->filename().string() + " не містить Service_Definition.");
+            } else {
+                const Node* definition = definitions.front();
+                const std::string configured_consist = value(child(definition, "Train_Config"), "");
+                const std::string configured_path = value(child(definition, "PathID"), "");
+                if (!configured_consist.empty()) consist_id = configured_consist;
+                if (!configured_path.empty()) path_id = configured_path;
+                player_service_resolved = !configured_consist.empty() && !configured_path.empty();
+                const auto target_dir = output_dir.empty() ? std::filesystem::current_path() : output_dir;
+
+                const auto consist_file = find_asset_file(route_root, consist_id + ".con");
+                if (!consist_file) {
+                    result.warnings.push_back("Не знайдено склад " + consist_id + ".con у TRAINS/CONSISTS.");
+                } else {
+                    auto consist_nodes = parse_file(*consist_file);
+                    const Node* objects = child(file, "ActivityObjects");
+                    merged_wagons = merge_activity_wagons(consist_nodes, objects);
+                    std::filesystem::create_directories(target_dir);
+                    write_simisa_file(target_dir / (std::filesystem::path(consist_id).filename().string() + ".con"),
+                                      consist_nodes, "SIMISA@@@@@@@@@@JINX0D0t______");
+                    result.warnings.push_back("Склад " + consist_id + ".con зчитано; до локомотивів додано " +
+                        std::to_string(merged_wagons) + " вагонів з ActivityObjects.");
+                }
+                const auto path_file = find_asset_file(route_root, path_id + ".pat");
+                if (!path_file) {
+                    result.warnings.push_back("Не знайдено маршрутний файл " + path_id + ".pat у PATHS.");
+                } else {
+                    const auto path_nodes = parse_file(*path_file);
+                    std::filesystem::create_directories(target_dir);
+                    write_simisa_file(target_dir / (std::filesystem::path(path_id).filename().string() + ".pat"),
+                                      path_nodes, "SIMISA@@@@@@@@@@JINX0P0t______");
+                    result.warnings.push_back("Маршрут " + path_id + ".pat зчитано та додано до вихідної папки сценарію.");
+                }
+            }
+        }
+    }
     std::vector<Node> train_fields{
         make_node("ID", {"1"}),
         make_node("Consist", {consist_id, "1"}),
@@ -143,11 +249,21 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
 
     const auto* player = child(file, "Player_Service_Definition");
     const auto* traffic = child(file, "Traffic_Definition");
-    if (player) result.warnings.push_back("Player_Service_Definition знайдено, але вихідний TrainCfg не є готовим RTS Consist-файлом; потрібна генерація .con та перевірка локомотива.");
+    if (player && route_root.empty())
+        result.warnings.push_back("Player_Service_Definition знайдено. Передано --route, щоб під'єднати справжні .srv/.con/.pat файли маршруту.");
     if (traffic) {
-        const auto definitions = traffic->all("Service_Definition");
-        result.warnings.push_back("Знайдено " + std::to_string(definitions.size()) +
-            " Traffic Service_Definition. Для їх конвертації потрібні відповідні .srv, .pat і .con дані; автоматично не створювалися.");
+        const std::string traffic_name = traffic->scalar();
+        const auto traffic_file = find_asset_file(route_root, traffic_name + ".trf");
+        if (!route_root.empty() && traffic_file) {
+            const auto traffic_nodes = parse_file(*traffic_file);
+            const std::size_t count = find_all(traffic_nodes, "Service_Definition").size();
+            result.warnings.push_back("Зчитано " + traffic_file->filename().string() + ": " +
+                std::to_string(count) + " трафікових служб. Їхні окремі .srv/.pat/.con буде під'єднано окремим етапом.");
+        } else {
+            const auto definitions = traffic->all("Service_Definition");
+            result.warnings.push_back("Traffic_Definition містить " + std::to_string(definitions.size()) +
+                " записів; файл .trf не знайдено або каталог маршруту не передано.");
+        }
     }
     for (const Node* e : events->all("EventCategoryAction")) {
         const std::string type = e->children.empty() ? "невідомий тип" : e->children.front().name;
@@ -156,9 +272,12 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
     }
     if (const Node* objects = child(file, "ActivityObjects")) {
         const auto wagons = find_all(objects->children, "Wagon");
-        result.warnings.push_back("ActivityObjects містить " + std::to_string(wagons.size()) +
-            " вагонів. Їхні WagonData збережені у вихідному ACT, але ще не перетворені на RTS Consist.");
+        if (route_root.empty() || merged_wagons == 0)
+            result.warnings.push_back("ActivityObjects містить " + std::to_string(wagons.size()) +
+                " вагонів; без пов'язаного .con вони не включені до вихідного складу.");
     }
+    if (!route_root.empty() && !player_service_resolved)
+        result.warnings.push_back("PLAYER service не має повної перевіреної пари Train_Config/PathID з .srv.");
     if (path_id.empty()) result.warnings.push_back("У джерелі відсутній PathID; маршрутна прив'язка RTS не може бути сформована.");
     result.warnings.push_back("Це перший структурний експорт: перед запуском у RTS необхідно створити/перевірити Consist і Path та протестувати сценарій у симуляторі.");
     return result;
