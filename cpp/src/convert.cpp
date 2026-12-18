@@ -74,6 +74,18 @@ std::size_t merge_activity_wagons(std::vector<Node>& consist, const Node* activi
     return added;
 }
 
+std::string seconds_hms(const std::string& raw, const std::string& fallback = "00:00:00") {
+    try {
+        long long seconds = std::stoll(raw);
+        if (seconds < 0) return fallback;
+        seconds %= 24 * 60 * 60;
+        std::ostringstream out;
+        out << std::setfill('0') << std::setw(2) << seconds / 3600 << ':'
+            << std::setw(2) << (seconds / 60) % 60 << ':'
+            << std::setw(2) << seconds % 60;
+        return out.str();
+    } catch (...) { return fallback; }
+}
 std::string time_hms(const Node* n, const std::string& fallback) {
     if (!n || n->values.empty()) return fallback;
     std::vector<int> parts;
@@ -245,26 +257,90 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
         std::move(trains),
         make_node("ServiceEvents", {std::to_string(player_events.size())}, std::move(player_events))
     };
-    result.nodes.push_back(make_node("Services", {"1"}, {make_node("Service", {}, std::move(service_fields))}));
-
+    std::vector<Node> all_services;
+    all_services.push_back(make_node("Service", {}, std::move(service_fields)));
+    std::size_t traffic_converted = 0;
     const auto* player = child(file, "Player_Service_Definition");
     const auto* traffic = child(file, "Traffic_Definition");
     if (player && route_root.empty())
         result.warnings.push_back("Player_Service_Definition знайдено. Передано --route, щоб під'єднати справжні .srv/.con/.pat файли маршруту.");
-    if (traffic) {
-        const std::string traffic_name = traffic->scalar();
+    if (!route_root.empty() && traffic) {
+        std::string traffic_name = traffic->scalar();
+        if (traffic_name.empty()) traffic_name = scenario_name + "_traf";
         const auto traffic_file = find_asset_file(route_root, traffic_name + ".trf");
-        if (!route_root.empty() && traffic_file) {
-            const auto traffic_nodes = parse_file(*traffic_file);
-            const std::size_t count = find_all(traffic_nodes, "Service_Definition").size();
-            result.warnings.push_back("Зчитано " + traffic_file->filename().string() + ": " +
-                std::to_string(count) + " трафікових служб. Їхні окремі .srv/.pat/.con буде під'єднано окремим етапом.");
+        if (!traffic_file) {
+            result.warnings.push_back("Не знайдено файл трафіку " + traffic_name + ".trf.");
         } else {
-            const auto definitions = traffic->all("Service_Definition");
-            result.warnings.push_back("Traffic_Definition містить " + std::to_string(definitions.size()) +
-                " записів; файл .trf не знайдено або каталог маршруту не передано.");
+            const auto traffic_nodes = parse_file(*traffic_file);
+            const auto definitions = find_all(traffic_nodes, "Service_Definition");
+            const auto target_dir = output_dir.empty() ? std::filesystem::current_path() : output_dir;
+            std::filesystem::create_directories(target_dir);
+            for (const Node* traffic_service : definitions) {
+                if (traffic_service->values.size() < 2) {
+                    result.warnings.push_back("Трафікова служба без назви або часу пропущена.");
+                    continue;
+                }
+                const std::string traffic_service_name = traffic_service->values[0];
+                const auto srv_file = find_asset_file(route_root, traffic_service_name + ".srv");
+                if (!srv_file) {
+                    result.warnings.push_back("Для трафіку не знайдено " + traffic_service_name + ".srv.");
+                    continue;
+                }
+                const auto srv_nodes = parse_file(*srv_file);
+                const auto srv_defs = find_all(srv_nodes, "Service_Definition");
+                if (srv_defs.empty()) {
+                    result.warnings.push_back(traffic_service_name + ".srv не містить Service_Definition.");
+                    continue;
+                }
+                const std::string traffic_consist = value(child(srv_defs.front(), "Train_Config"), "");
+                const std::string traffic_path = value(child(srv_defs.front(), "PathID"), "");
+                if (traffic_consist.empty() || traffic_path.empty()) {
+                    result.warnings.push_back(traffic_service_name + ".srv не задає Train_Config або PathID.");
+                    continue;
+                }
+                const auto con_file = find_asset_file(route_root, traffic_consist + ".con");
+                const auto pat_file = find_asset_file(route_root, traffic_path + ".pat");
+                if (!con_file || !pat_file) {
+                    result.warnings.push_back(traffic_service_name + ": відсутній " +
+                        (con_file ? std::string{} : traffic_consist + ".con") +
+                        ((!con_file && !pat_file) ? " і " : "") +
+                        (pat_file ? std::string{} : traffic_path + ".pat") + ".");
+                    continue;
+                }
+                const auto con_out = target_dir / (std::filesystem::path(traffic_consist).filename().string() + ".con");
+                const auto pat_out = target_dir / (std::filesystem::path(traffic_path).filename().string() + ".pat");
+                if (!std::filesystem::exists(con_out))
+                    write_simisa_file(con_out, parse_file(*con_file), "SIMISA@@@@@@@@@@JINX0D0t______");
+                if (!std::filesystem::exists(pat_out))
+                    write_simisa_file(pat_out, parse_file(*pat_file), "SIMISA@@@@@@@@@@JINX0P0t______");
+                Node traffic_train = make_node("Train", {}, {
+                    make_node("ID", {"1"}),
+                    make_node("Consist", {traffic_consist, "1"}),
+                    make_node("TrainStartTime", {seconds_hms(traffic_service->values[1])})
+                });
+                Node traffic_trains = make_node("ServiceTrains", {"1"}, {std::move(traffic_train)});
+                Node traffic_startup = make_node("ServiceStartup", {}, {
+                    make_node("ServiceStarts", {"SINGLE"})
+                });
+                std::vector<Node> traffic_fields{
+                    make_node("ID", {std::to_string(all_services.size() + 1)}),
+                    make_node("Name", {traffic_service_name}),
+                    make_node("Type", {"TRAFFIC"}),
+                    make_node("Path", {traffic_path, "1"}),
+                    std::move(traffic_startup),
+                    std::move(traffic_trains)
+                };
+                all_services.push_back(make_node("Service", {}, std::move(traffic_fields)));
+                ++traffic_converted;
+            }
+            result.warnings.push_back("Зчитано " + traffic_file->filename().string() + ": " +
+                std::to_string(definitions.size()) + " записів; успішно зв'язано " +
+                std::to_string(traffic_converted) + " трафікових служб з їхніми .srv/.con/.pat.");
         }
+    } else if (traffic) {
+        result.warnings.push_back("Traffic_Definition знайдено. Для підключення трафіку передайте --route з каталогом маршруту.");
     }
+    result.nodes.push_back(make_node("Services", {std::to_string(all_services.size())}, std::move(all_services)));
     for (const Node* e : events->all("EventCategoryAction")) {
         const std::string type = e->children.empty() ? "невідомий тип" : e->children.front().name;
         result.warnings.push_back("Дія " + value(child(e, "ID"), "?") + " (" + type +
