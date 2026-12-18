@@ -139,6 +139,7 @@ int main(){
  assert(find_all(modern_con,"Engine").size()==1 && find_all(modern_con,"Wagon").size()==1);
  auto modern_header=find_all(modern_result.nodes,"Tr_Activity_Header");
  assert(modern_header.size()==1 && modern_header[0]->first("ActivityStarts")->scalar()=="15:00:00");
+ assert(modern_header[0]->first("Duration")->scalar()=="3:15");
  assert(modern_header[0]->first("ActivityStartsIn")->scalar()=="StartStation");
  assert(modern_header[0]->first("ActivityEndsIn")->scalar()=="EndStation");
  assert(modern_header[0]->first("PlayerStartsInTrain")->values.size()==4);
