@@ -68,7 +68,21 @@ int main(){
  write_simisa_file(asset_root/"TRAINS"/"CONSISTS"/"PlayerTrain.con",{train},"SIMISA@@@@@@@@@@JINX0D0t______");
  Node path; path.name="TrackPath"; Node path_name; path_name.name="TrPathName"; path_name.values={"MainPath"}; path.children.push_back(path_name);
  write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"PATHS"/"MainPath.pat",{path},"SIMISA@@@@@@@@@@JINX0P0t______");
- auto asset_activity=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( TestRoute ) Name ( TestRoute ) PathID ( OldPath ) StartTime ( 15 0 0 ) Duration ( 3 0 ) ) Tr_Activity_File ( Events ( ) Player_Service_Definition ( TestRoute ) ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) ) ) ))SIMISA");
+ Node traffic_srv; traffic_srv.name="Service_Definition";
+ Node traffic_cfg; traffic_cfg.name="Train_Config"; traffic_cfg.values={"TrafficTrain"}; traffic_srv.children.push_back(traffic_cfg);
+ Node traffic_pid; traffic_pid.name="PathID"; traffic_pid.values={"TrafficPath"}; traffic_srv.children.push_back(traffic_pid);
+ write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"SERVICES"/"Traffic1.srv",{traffic_srv},"SIMISA@@@@@@@@@@JINX0v0t______");
+ Node traffic_con; traffic_con.name="Train"; Node traffic_train_cfg; traffic_train_cfg.name="TrainCfg"; traffic_train_cfg.values={"TrafficTrain"};
+ Node traffic_next; traffic_next.name="NextWagonUID"; traffic_next.values={"1"}; traffic_train_cfg.children.push_back(traffic_next);
+ Node traffic_engine; traffic_engine.name="Engine"; Node traffic_engine_uid; traffic_engine_uid.name="UiD"; traffic_engine_uid.values={"0"}; traffic_engine.children.push_back(traffic_engine_uid);
+ traffic_train_cfg.children.push_back(traffic_engine); traffic_con.children.push_back(traffic_train_cfg);
+ write_simisa_file(asset_root/"TRAINS"/"CONSISTS"/"TrafficTrain.con",{traffic_con},"SIMISA@@@@@@@@@@JINX0D0t______");
+ Node traffic_path_node; traffic_path_node.name="TrackPath";
+ write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"PATHS"/"TrafficPath.pat",{traffic_path_node},"SIMISA@@@@@@@@@@JINX0P0t______");
+ Node trf; trf.name="Traffic_Definition"; trf.values={"TestTraffic"};
+ Node trf_service; trf_service.name="Service_Definition"; trf_service.values={"Traffic1","3600"}; trf.children.push_back(trf_service);
+ write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"TRAFFIC"/"TestTraffic.trf",{trf},"SIMISA@@@@@@@@@@JINX0f0t______");
+ auto asset_activity=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( TestRoute ) Name ( TestRoute ) PathID ( OldPath ) StartTime ( 15 0 0 ) Duration ( 3 0 ) ) Tr_Activity_File ( Events ( ) Player_Service_Definition ( TestRoute ) Traffic_Definition ( TestTraffic ) ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) ) ) ))SIMISA");
  auto asset_result=convert_legacy_activity(asset_activity,asset_root,asset_out);
  assert(!asset_result.nodes.empty());
  auto asset_consists=find_all(asset_result.nodes,"Consist");
@@ -80,6 +94,12 @@ int main(){
  auto next=find_all(merged,"NextWagonUID");
  assert(next.size()==1 && next[0]->scalar()=="3");
  assert(std::filesystem::exists(asset_out/"MainPath.pat"));
+ assert(std::filesystem::exists(asset_out/"TrafficTrain.con"));
+ assert(std::filesystem::exists(asset_out/"TrafficPath.pat"));
+ auto asset_services=find_all(asset_result.nodes,"Service");
+ assert(asset_services.size()==2);
+ auto traffic_types=find_all(asset_result.nodes,"Type");
+ assert(traffic_types.size()==2 && traffic_types[1]->scalar()=="TRAFFIC");
  std::filesystem::remove_all(asset_root);
 
  std::cout<<"All C++ parser, analyzer and converter tests passed\n";
