@@ -25,6 +25,11 @@ int main(){
  root.children.push_back(services);
  auto roundtrip=parse_simisa(serialize_simisa(std::vector<Node>{root}));
  assert(roundtrip.size()==1 && roundtrip[0].first("Name")->scalar()=="Поезд вне расписания");
+ auto temp_simisa=std::filesystem::temp_directory_path()/"msts_rts_utf16_test.act";
+ write_simisa_file(temp_simisa,std::vector<Node>{root});
+ auto file_roundtrip=parse_file(temp_simisa);
+ assert(file_roundtrip.size()==1 && file_roundtrip[0].first("Name")->scalar()=="Поезд вне расписания");
+ std::filesystem::remove(temp_simisa);
  auto spawn_nodes=find_all(roundtrip,"SpawnTrain");
  assert(spawn_nodes.size()==1 && spawn_nodes[0]->values.size()==2 && spawn_nodes[0]->values[0]=="train 01");
 
