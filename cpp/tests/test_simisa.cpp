@@ -40,7 +40,8 @@ int main(){
  auto reparsed=parse_simisa(converted_text);
  assert(find_all(reparsed,"ReachLocation").size()==1);
  assert(find_all(reparsed,"ActivateByTimer").size()==1);
- assert(find_all(reparsed,"ShowMessage").size()==2);\n assert(find_all(reparsed,"SuccessfullyCompleteActivity").size()==1);
+ assert(find_all(reparsed,"ShowMessage").size()==2);
+ assert(find_all(reparsed,"SuccessfullyCompleteActivity").size()==1);
  assert(!converted.warnings.empty());
- std::cout<<"All C++ parser, analyzer and converter tests passed\\n";
+ std::cout<<"All C++ parser, analyzer and converter tests passed\n";
 }
