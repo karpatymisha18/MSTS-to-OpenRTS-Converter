@@ -43,7 +43,9 @@ void set_scenario_reference(Node& reference, const std::string& id) {
 std::optional<std::filesystem::path> find_asset_file(
     const std::filesystem::path& root, const std::string& filename) {
     if (root.empty() || filename.empty()) return std::nullopt;
-    const auto wanted = std::filesystem::path(filename).filename();
+    std::string normalized_filename = filename;
+    std::replace(normalized_filename.begin(), normalized_filename.end(), '\\\\', '/');
+    const auto wanted = std::filesystem::path(normalized_filename).filename();
     const std::string extension = wanted.extension().string();
     std::filesystem::path preferred;
     if (extension == ".pat" || extension == ".PAT")
