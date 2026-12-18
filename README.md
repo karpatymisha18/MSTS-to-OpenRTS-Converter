@@ -18,13 +18,17 @@ The GUI inventory/analyzer is still diagnostic; the new first-pass scenario expo
 
 - `msts-rts-converter inspect activity.act --out activity.json`
 - `msts-rts-converter scenario-inspect scenario.act --out scenario.json`
-- `msts-rts-converter scenario-convert source.act --out converted.act [--report warnings.txt]`
+- `msts-rts-converter scenario-convert source.act --out converted.act [--route route-folder] [--report warnings.txt]`
 - `msts-rts-converter route-inspect route.rtsdb --out route.json --svg map.svg`
 - `msts-rts-converter parse route.rtst --out rtst-tree.json`
 - `msts-rts-converter route-folder`
 
-`scenario-convert` currently converts the legacy nested `Tr_Activity` structure into an RTS-style activity header, player service, timer events, location triggers, the startup briefing message, and successful-completion outcomes. The output `.act` is written as UTF-16 LE with a BOM, matching the supplied working RTS reference.
+`scenario-convert` converts the legacy nested `Tr_Activity` structure into an RTS-style activity header, player service, timer events, location triggers, startup briefing, and completion outcomes. With `--route`, it recursively resolves the player's `.srv`, follows its `Train_Config` and `PathID` references, reads the corresponding `.con` and `.pat`, merges the ACT `ActivityObjects` wagons into the player `TrainCfg`, updates `NextWagonUID`, and writes the linked consist/path beside the output activity. For example:
 
-**Not yet a complete runnable conversion:** the source scenario's external route path, player locomotive consist, traffic services, and loose-wagon placement need route/trainset data. The source's 37-wagon `TrainCfg` is detected but not yet exported as an RTS consist; unsupported pickup/all-stops actions and unavailable traffic definitions are listed in the warnings report. Do not assume the generated scenario is ready to run until the referenced `.pat` / `.con` assets are resolved and tested in RTS.
+```powershell
+msts-rts-converter scenario-convert "ROUTES/Zilupe_3.6/ACTIVITIES/Gruzovoi_do_Aizkraukle.act" --route "ROUTES/Zilupe_3.6" --out "out/Gruzovoi_do_Aizkraukle.act"
+```
+
+The supplied test archive's player `.con` contains two 2TE10M engine units; the 37 freight wagons are in the ACT `ActivityObjects` list and are merged by matching their source `UiD` values. The referenced `.trf` is parsed and counted in the conversion report, but traffic service generation is not yet complete. Pickup/all-stops actions, loose-wagon placement, and route topology still need dedicated conversion and validation. The output is a structural conversion and must be tested in RTS before being treated as a runnable scenario.
 
 The parser currently supports UTF-8, Windows-1251 legacy text, and UTF-16 text decoding. Full binary/compressed SIMISA decoding is not implemented. The SVG is a coordinate overview, not yet a topology-aware track diagram. The `.rtst` and `.tdb` schemas still need validation against complete reference files. The original Python source and tests remain under `src/` and `tests/` for reference.
