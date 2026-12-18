@@ -55,6 +55,7 @@ int main(){
  std::filesystem::remove_all(asset_root);
  std::filesystem::create_directories(asset_root/"ROUTES"/"TestRoute"/"SERVICES");
  std::filesystem::create_directories(asset_root/"ROUTES"/"TestRoute"/"PATHS");
+ std::filesystem::create_directories(asset_root/"ROUTES"/"TestRoute"/"TRAFFIC");
  std::filesystem::create_directories(asset_root/"TRAINS"/"CONSISTS");
  Node srv; srv.name="Service_Definition";
  Node cfg; cfg.name="Train_Config"; cfg.values={"PlayerTrain"}; srv.children.push_back(cfg);
