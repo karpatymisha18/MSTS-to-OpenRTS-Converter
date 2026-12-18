@@ -265,10 +265,10 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
             ++service_count;
             const std::string service_type = value(child(service, "Type"), "");
             const bool is_player = service_type == "PLAYER" || service_type == "Player" || service_type == "player";
-            bool player_consist_ok = false;
-            bool player_path_ok = false;
             std::vector<Node*> consist_refs;
             find_mutable_all(*service, "Consist", consist_refs);
+            bool player_consist_ok = !consist_refs.empty();
+            bool player_path_ok = false;
             for (Node* ref : consist_refs) {
                 if (ref->values.empty()) continue;
                 const std::string original_ref = ref->values.front();
@@ -278,6 +278,7 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                 if (!con_file) {
                     result.warnings.push_back("Для служби " + value(child(service, "Name"), "?") +
                         " не знайдено склад " + original_ref + ".con.");
+                    if (is_player) player_consist_ok = false;
                     continue;
                 }
                 auto con_nodes = parse_file(*con_file);
@@ -295,6 +296,7 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
             }
             std::vector<Node*> path_refs;
             find_mutable_all(*service, "Path", path_refs);
+            player_path_ok = !path_refs.empty();
             for (Node* ref : path_refs) {
                 if (ref->values.empty()) continue;
                 const std::string original_ref = ref->values.front();
@@ -304,6 +306,7 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                 if (!pat_file) {
                     result.warnings.push_back("Для служби " + value(child(service, "Name"), "?") +
                         " не знайдено маршрут " + original_ref + ".pat.");
+                    if (is_player) player_path_ok = false;
                     continue;
                 }
                 write_simisa_file(target_dir / (id + ".pat"), parse_file(*pat_file),
