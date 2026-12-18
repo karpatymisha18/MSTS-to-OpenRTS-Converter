@@ -130,7 +130,8 @@ LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case ID_BROWSE_SOURCE: browse(g_source); break;
         case ID_BROWSE_OUTPUT: browse(g_output); break;
         case ID_SCAN: scan(); break;
-        case ID_ANALYZE: analyze_activities(); break;\n        case ID_CONVERT: convert_activities(); break;
+        case ID_ANALYZE: analyze_activities(); break;
+        case ID_CONVERT: convert_activities(); break;
         } return 0;
     }
     if(msg==WM_DESTROY) { if(g_ui_font) DeleteObject(g_ui_font); PostQuitMessage(0); return 0; }
