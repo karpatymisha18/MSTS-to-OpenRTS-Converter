@@ -31,13 +31,18 @@ std::string time_hms(const Node* n, const std::string& fallback) {
 }
 Node message_outcome(const Node& source_event) {
     const Node* outcomes = child(&source_event, "Outcomes");
-    const Node* msg = child(outcomes, "DisplayMessage");
-    if (!msg) return make_node("Outcome");
-    const std::string text = msg->scalar();
-    return make_node("Outcome", {}, {make_node("ShowMessage", {}, {
-        make_node("Text", {text}), make_node("Title", {value(child(&source_event, "Name"), "Повідомлення")}),
-        make_node("Buttons", {"MB_OK"})
-    })});
+    std::vector<Node> converted;
+    if (const Node* msg = child(outcomes, "DisplayMessage")) {
+        converted.push_back(make_node("ShowMessage", {}, {
+            make_node("Text", {msg->scalar()}),
+            make_node("Title", {value(child(&source_event, "Name"), "Повідомлення")}),
+            make_node("Buttons", {"MB_OK"})
+        }));
+    }
+    // The RTS reference scenario uses SuccessfullyCompleteActivity as an Outcome.
+    if (child(outcomes, "ActivitySuccess"))
+        converted.push_back(make_node("SuccessfullyCompleteActivity"));
+    return make_node("Outcome", {}, std::move(converted));
 }
 Node service_event(const std::string& id, const Node& action, const Node& outcome,
                    const Node* activation = nullptr) {
