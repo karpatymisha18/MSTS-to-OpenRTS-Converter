@@ -11,13 +11,14 @@
 #include <vector>
 #include <algorithm>
 #include "msts_rts/analyze.hpp"
+#include "msts_rts/convert.hpp"
 #include "msts_rts/simisa.hpp"
 
 namespace fs = std::filesystem;
 namespace {
 constexpr int ID_SOURCE=1001, ID_OUTPUT=1002, ID_BROWSE_SOURCE=1003, ID_BROWSE_OUTPUT=1004,
-              ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008;
-HWND g_source{},g_output{},g_files{},g_status{},g_analyze{};
+              ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008, ID_CONVERT=1009;
+HWND g_source{},g_output{},g_files{},g_status{},g_analyze{},g_convert{};
 HFONT g_ui_font{};
 std::vector<fs::path> g_found;
 std::wstring widen(const std::string& s) {
@@ -57,7 +58,29 @@ void scan() {
     }
     wchar_t msg[160]; swprintf_s(msg,L"Знайдено файлів: %zu  |  ACT: %zu",g_found.size(),
         std::count_if(g_found.begin(),g_found.end(),[](const fs::path& p){auto e=p.extension().wstring();std::transform(e.begin(),e.end(),e.begin(),::towlower);return e==L".act";}));
-    status(msg); EnableWindow(g_analyze,TRUE);
+    status(msg); EnableWindow(g_analyze,TRUE); EnableWindow(g_convert,TRUE);
+}
+void convert_activities() {
+    fs::path outRoot(control_text(g_output));
+    if(outRoot.empty()) { status(L"Виберіть папку для результатів."); return; }
+    std::error_code ec; fs::create_directories(outRoot,ec);
+    if(ec) { status(L"Не вдалося створити папку результату."); return; }
+    size_t ok=0,failed=0,warnings=0;
+    for(const auto& p:g_found) {
+        auto ext=p.extension().wstring(); std::transform(ext.begin(),ext.end(),ext.begin(),::towlower);
+        if(ext!=L".act") continue;
+        try {
+            auto tree=msts_rts::parse_file(p);
+            auto converted=msts_rts::convert_legacy_activity(tree);
+            if(converted.nodes.empty()) throw std::runtime_error("unsupported ACT structure");
+            auto dest=outRoot/(p.stem().wstring()+L".rts.act");
+            msts_rts::write_simisa_file(dest,converted.nodes);
+            msts_rts::write_conversion_report(dest.wstring()+L".warnings.txt",converted);
+            warnings+=converted.warnings.size(); ++ok;
+        } catch(...) { ++failed; }
+    }
+    wchar_t msg[220]; swprintf_s(msg,L"Експорт завершено. ACT: %zu; помилок: %zu; попереджень: %zu. Перевірте .warnings.txt та залежності маршруту.",ok,failed,warnings);
+    status(msg);
 }
 void analyze_activities() {
     fs::path outRoot(control_text(g_output));
@@ -106,7 +129,7 @@ LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case ID_BROWSE_SOURCE: browse(g_source); break;
         case ID_BROWSE_OUTPUT: browse(g_output); break;
         case ID_SCAN: scan(); break;
-        case ID_ANALYZE: analyze_activities(); break;
+        case ID_ANALYZE: analyze_activities(); break;\n        case ID_CONVERT: convert_activities(); break;
         } return 0;
     }
     if(msg==WM_DESTROY) { if(g_ui_font) DeleteObject(g_ui_font); PostQuitMessage(0); return 0; }
