@@ -6,7 +6,7 @@
 #include <iostream>
 #include <fstream>
 using namespace msts_rts;
-static void usage(){std::cout<<"MSTS-to-OpenRTS Converter C++20\nCommands:\n  inspect <file> [--out file.json]\n  scenario-inspect <file.act> [--out scenario.json]\n  scenario-convert <source.act> --out converted.act [--report warnings.txt]\n  route-inspect <file.rtsdb> [--out file.json] [--svg map.svg]\n  route-folder\n  parse <file> [--out tree.json]\n";}
+static void usage(){std::cout<<"MSTS-to-OpenRTS Converter C++20\nCommands:\n  inspect <file> [--out file.json]\n  scenario-inspect <file.act> [--out scenario.json]\n  scenario-convert <source.act> --out converted.act [--route route-folder] [--report warnings.txt]\n  route-inspect <file.rtsdb> [--out file.json] [--svg map.svg]\n  route-folder\n  parse <file> [--out tree.json]\n";}
 static std::string option(int argc,char**argv,const std::string&k){for(int i=3;i+1<argc;++i)if(argv[i]==k)return argv[i+1];return {};}
 int main(int argc,char**argv){try{
  if(argc<2){usage();return 2;}
@@ -15,7 +15,7 @@ int main(int argc,char**argv){try{
  if(argc<3){usage();return 2;}
  std::filesystem::path file=argv[2];auto nodes=parse_file(file);std::string output;
  if(cmd=="scenario-convert"){
-  auto converted=convert_legacy_activity(nodes);
+  auto route=option(argc,argv,"--route");\n  auto out_dir=std::filesystem::path(out).has_parent_path()?std::filesystem::path(out).parent_path():std::filesystem::current_path();\n  auto converted=convert_legacy_activity(nodes,route.empty()?std::filesystem::path{}:std::filesystem::path(route),out_dir);
   if(converted.nodes.empty())throw std::runtime_error("Source activity format is not supported; see parser diagnostics.");
   auto out=option(argc,argv,"--out");
   if(out.empty())throw std::runtime_error("scenario-convert requires --out <converted.act>");
