@@ -15,10 +15,13 @@ int main(int argc,char**argv){try{
  if(argc<3){usage();return 2;}
  std::filesystem::path file=argv[2];auto nodes=parse_file(file);std::string output;
  if(cmd=="scenario-convert"){
-  auto route=option(argc,argv,"--route");\n  auto out_dir=std::filesystem::path(out).has_parent_path()?std::filesystem::path(out).parent_path():std::filesystem::current_path();\n  auto converted=convert_legacy_activity(nodes,route.empty()?std::filesystem::path{}:std::filesystem::path(route),out_dir);
-  if(converted.nodes.empty())throw std::runtime_error("Source activity format is not supported; see parser diagnostics.");
   auto out=option(argc,argv,"--out");
   if(out.empty())throw std::runtime_error("scenario-convert requires --out <converted.act>");
+  auto route=option(argc,argv,"--route");
+  auto out_path=std::filesystem::path(out);
+  auto out_dir=out_path.has_parent_path()?out_path.parent_path():std::filesystem::current_path();
+  auto converted=convert_legacy_activity(nodes,route.empty()?std::filesystem::path{}:std::filesystem::path(route),out_dir);
+  if(converted.nodes.empty())throw std::runtime_error("Source activity format is not supported; see parser diagnostics.");
   write_simisa_file(out,converted.nodes);
   auto report=option(argc,argv,"--report");
   if(report.empty())report=out+".warnings.txt";
