@@ -106,7 +106,17 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source) {
         ++generated_id;
     }
 
-    result.nodes.push_back(make_node("GlobalEvents", {"0"}));
+    std::vector<Node> global_events;
+    if (const Node* briefing = child(header, "Briefing"); briefing && !briefing->scalar().empty()) {
+        Node start_action = make_node("ActivityStarts", {}, {make_node("FirstStartOnly", {"1"})});
+        Node briefing_outcome = make_node("Outcome", {}, {make_node("ShowMessage", {}, {
+            make_node("Text", {briefing->scalar()}),
+            make_node("Title", {"Завдання"}),
+            make_node("Buttons", {"MB_OK"})
+        })});
+        global_events.push_back(service_event("1", start_action, briefing_outcome));
+    }
+    result.nodes.push_back(make_node("GlobalEvents", {std::to_string(global_events.size())}, std::move(global_events)));
 
     const std::string scenario_name = value(child(header, "Name"), "ConvertedActivity");
     const std::string path_id = value(child(header, "PathID"), "");
