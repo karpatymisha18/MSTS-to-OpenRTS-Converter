@@ -20,9 +20,6 @@ std::string value(const Node* n, const std::string& fallback = {}) {
     return n ? n->scalar(fallback) : fallback;
 }
 
-std::string node_value(const Node* n, const std::string& fallback = {}) {
-    return n ? n->scalar(fallback) : fallback;
-}
 Node* find_mutable(Node& n, const std::string& name) {
     if (n.name == name) return &n;
     for (auto& c : n.children) if (auto* found = find_mutable(c, name)) return found;
@@ -30,11 +27,21 @@ Node* find_mutable(Node& n, const std::string& name) {
 }
 std::optional<std::filesystem::path> find_asset_file(
     const std::filesystem::path& root, const std::string& filename) {
-    if (root.empty() || filename.empty() || !std::filesystem::exists(root)) return std::nullopt;
-    std::error_code ec;
-    for (std::filesystem::recursive_directory_iterator it(root, ec), end; it != end && !ec; it.increment(ec)) {
-        if (it->is_regular_file(ec) && it->path().filename() == std::filesystem::path(filename).filename())
-            return it->path();
+    if (root.empty() || filename.empty()) return std::nullopt;
+    const auto wanted = std::filesystem::path(filename).filename();
+    auto candidate = root;
+    for (int level = 0; level < 3 && !candidate.empty(); ++level) {
+        if (std::filesystem::exists(candidate)) {
+            std::error_code ec;
+            for (std::filesystem::recursive_directory_iterator it(candidate, ec), end;
+                 it != end && !ec; it.increment(ec)) {
+                if (it->is_regular_file(ec) && it->path().filename() == wanted)
+                    return it->path();
+            }
+        }
+        const auto parent = candidate.parent_path();
+        if (parent == candidate) break;
+        candidate = parent;
     }
     return std::nullopt;
 }
