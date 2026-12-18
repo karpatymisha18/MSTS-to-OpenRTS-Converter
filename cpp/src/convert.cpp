@@ -220,20 +220,41 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
     for (const Node* e : events->all("EventCategoryTime")) {
         const std::string id = value(child(e, "ID"), std::to_string(generated_id));
         const std::string seconds = value(child(e, "Time"), "0");
-        Node action = make_node("ActivateByTimer", {}, {make_node("Time", {seconds})});
+        // MSTS EventCategoryTime is an absolute scenario-clock trigger.
+        // RTS 0.44 distinguishes it from ActivateByTimer (elapsed time since
+        // activation), so convert seconds since midnight to h:m:s.
+        Node action = make_node("ActivateOnTime", {}, {
+            make_node("Time", {seconds_hms(seconds)})
+        });
         player_events.push_back(service_event(id, action, message_outcome(*e), child(e, "Activation_Level")));
         ++generated_id;
     }
     for (const Node* e : events->all("EventCategoryLocation")) {
         const Node* loc = child(e, "Location");
-        if (!loc || loc->values.size() < 5) {
-            result.warnings.push_back("Подієве місце ID " + value(child(e, "ID"), "?") + ": координати неповні, подію пропущено.");
+        const Node* radius_node = child(e, "Radius");
+        if (!loc || loc->values.size() < 5 || !radius_node || radius_node->values.empty()) {
+            result.warnings.push_back("Подієве місце ID " + value(child(e, "ID"), "?") +
+                ": потрібні п'ять координат TileX TileZ X Y Z та окремий Radius; подію пропущено.");
             continue;
         }
-        std::vector<std::string> coords(loc->values.begin(), loc->values.begin() + 4);
-        const std::string radius = loc->values[4];
-        std::vector<Node> reach_children{make_node("Location", std::move(coords)), make_node("Radius", {radius})};
-        if (const Node* stop = child(e, "TriggerOnStop")) reach_children.push_back(*stop);
+        // RTS 0.44 Location is five coordinates. Radius is a sibling field,
+        // never the fifth coordinate.
+        std::vector<std::string> coords(loc->values.begin(), loc->values.begin() + 5);
+        std::vector<Node> reach_children{
+            make_node("Location", std::move(coords)),
+            make_node("Radius", {radius_node->scalar()})
+        };
+        if (const Node* reach = child(e, "ReachWith"))
+            reach_children.push_back(*reach);
+        if (const Node* max_speed = child(e, "SpeedNotAbove"))
+            reach_children.push_back(*max_speed);
+        if (const Node* min_speed = child(e, "SpeedNotBelow"))
+            reach_children.push_back(*min_speed);
+        if (const Node* stop = child(e, "TriggerOnStop")) {
+            const std::string stop_value = stop->scalar();
+            if (stop_value == "1" || stop_value == "true" || stop_value == "TRUE")
+                reach_children.push_back(make_node("SpeedNotAbove", {"0.1"}));
+        }
         Node action = make_node("ReachLocation", {}, std::move(reach_children));
         player_events.push_back(service_event(value(child(e, "ID"), std::to_string(generated_id)),
                                               action, message_outcome(*e), child(e, "Activation_Level")));
@@ -323,6 +344,16 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
                                   "SIMISA@@@@@@@@@@JINX0P0t______");
                 set_scenario_reference(*ref, id);
             }
+            if (is_player && !child(&result.nodes.front(), "PlayerStartsInTrain")) {
+                const std::string service_id = value(child(service, "ID"), "1");
+                const Node* trains_node = child(service, "ServiceTrains");
+                const Node* first_train = child(trains_node, "Train");
+                const std::string train_id = value(child(first_train, "ID"), "1");
+                // Area 2 places the player in the cab or passenger saloon;
+                // wagon index 0 is the first vehicle from the head of consist.
+                result.nodes.front().children.push_back(make_node(
+                    "PlayerStartsInTrain", {service_id, train_id, "0", "2"}));
+            }
             if (is_player) {
                 player_service_resolved = player_service_resolved || (player_consist_ok && player_path_ok);
                 if (!player_consist_ok || !player_path_ok)
@@ -403,6 +434,11 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
         };
         Node train = make_node("Train", {}, std::move(train_fields));
         Node trains = make_node("ServiceTrains", {"1"}, {std::move(train)});
+        if (child(file, "Player_Service_Definition") &&
+            !child(&result.nodes.front(), "PlayerStartsInTrain")) {
+            result.nodes.front().children.push_back(make_node(
+                "PlayerStartsInTrain", {"1", "1", "0", "2"}));
+        }
         Node startup = make_node("ServiceStartup", {}, {make_node("ServiceStarts", {"SINGLE"})});
         std::vector<Node> service_fields{
             make_node("ID", {"1"}), make_node("Name", {scenario_name}),
