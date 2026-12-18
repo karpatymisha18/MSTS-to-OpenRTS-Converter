@@ -34,11 +34,11 @@ int main(){
  auto converted=convert_legacy_activity(legacy);
  assert(converted.nodes.size()==3);
  assert(converted.nodes[0].name=="Tr_Activity_Header");
- assert(converted.nodes[1].name=="GlobalEvents" && converted.nodes[1].children.size()==1);
+ assert(converted.nodes[1].name=="GlobalEvents" && converted.nodes[1].children.empty());
  assert(converted.nodes[2].name=="Services");
  auto converted_text=serialize_simisa(converted.nodes);
  auto reparsed=parse_simisa(converted_text);
- assert(find_all(reparsed,"ReachLocation").size()==1);
+ assert(find_all(reparsed,"ReachLocation").size()==1);\n assert(find_all(reparsed,"ActivateByTimer").size()==1);
  assert(find_all(reparsed,"ShowMessage").size()==2);
  assert(!converted.warnings.empty());
  std::cout<<"All C++ parser, analyzer and converter tests passed\\n";
