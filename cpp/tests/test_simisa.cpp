@@ -1,5 +1,6 @@
 #include "msts_rts/simisa.hpp"
 #include "msts_rts/analyze.hpp"
+#include "msts_rts/convert.hpp"
 #include <cassert>
 #include <iostream>
 using namespace msts_rts;
