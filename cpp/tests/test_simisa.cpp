@@ -30,5 +30,16 @@ int main(){
 
  auto s=parse_simisa("Tr_Activity_Header ( RouteID ( Stepanovka ) Name ( \"Перевозчик\" ) ) GlobalEvents ( EventCategoryTime ( DisplayMessage ( \"Старт\" ) Time ( 3600 ) ) ) EnvironmentConditions ( Weather ( 0 ) ) Services ( Service ( ServiceEvents ( EventCategoryLocation ( ReachLocation ( 10 ) ) ) ) )");
  auto report=analyze_activity_json(s,"sample.act");assert(report.find("\"format\": \"RTS/SIMISA\"")!=std::string::npos);assert(report.find("\"RouteID\": \"Stepanovka\"")!=std::string::npos);assert(report.find("\"Name\": \"Перевозчик\"")!=std::string::npos);assert(report.find("\"EventCategoryTime\": 1")!=std::string::npos);assert(report.find("\"EventCategoryLocation\": 1")!=std::string::npos);assert(report.find("\"DisplayMessage\"")!=std::string::npos);
- std::cout<<"All C++ parser and scenario analyzer tests passed\n";
+ auto legacy=parse_simisa("Tr_Activity ( Tr_Activity_Header ( RouteID ( Zilupe ) Name ( Freight ) PathID ( FreightPath ) StartTime ( 15 0 0 ) Duration ( 3 15 ) Season ( 3 ) Weather ( 1 ) ) Tr_Activity_File ( Events ( EventCategoryTime ( ID ( 1 ) Activation_Level ( 1 ) Time ( 30 ) Outcomes ( DisplayMessage ( \\"Start\\" ) ) ) EventCategoryLocation ( ID ( 2 ) Activation_Level ( 1 ) Location ( -1 2 3 4 10 ) TriggerOnStop ( 1 ) Outcomes ( DisplayMessage ( \\"Arrived\\" ) ) ) EventCategoryAction ( EventTypeAllStops ( ) ID ( 0 ) ) ) Player_Service_Definition ( Freight ) Traffic_Definition ( Traffic ) ActivityObjects ( TrainCfg ( ) ) ) )");
+ auto converted=convert_legacy_activity(legacy);
+ assert(converted.nodes.size()==3);
+ assert(converted.nodes[0].name=="Tr_Activity_Header");
+ assert(converted.nodes[1].name=="GlobalEvents" && converted.nodes[1].children.size()==1);
+ assert(converted.nodes[2].name=="Services");
+ auto converted_text=serialize_simisa(converted.nodes);
+ auto reparsed=parse_simisa(converted_text);
+ assert(find_all(reparsed,"ReachLocation").size()==1);
+ assert(find_all(reparsed,"ShowMessage").size()==2);
+ assert(!converted.warnings.empty());
+ std::cout<<"All C++ parser, analyzer and converter tests passed\\n";
 }
