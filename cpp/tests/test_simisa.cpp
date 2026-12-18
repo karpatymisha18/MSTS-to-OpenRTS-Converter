@@ -84,7 +84,7 @@ int main(){
  Node trf_service; trf_service.name="Service_Definition"; trf_service.values={"Traffic1","3600"}; trf.children.push_back(trf_service);
  write_simisa_file(asset_root/"ROUTES"/"TestRoute"/"TRAFFIC"/"TestTraffic.trf",{trf},"SIMISA@@@@@@@@@@JINX0f0t______");
  auto asset_activity=parse_simisa(R"SIMISA(Tr_Activity ( Tr_Activity_Header ( RouteID ( TestRoute ) Name ( TestRoute ) PathID ( OldPath ) StartTime ( 15 0 0 ) Duration ( 3 0 ) ) Tr_Activity_File ( Events ( ) Player_Service_Definition ( TestRoute ) Traffic_Definition ( TestTraffic ) ActivityObjects ( WagonsList ( Train_Config ( Wagon ( WagonData ( HopperA Hopper ) UiD ( 2 ) ) ) ) ) ) ))SIMISA");
- auto asset_result=convert_legacy_activity(asset_activity,asset_root,asset_out);
+ auto asset_result=convert_legacy_activity(asset_activity,asset_root/"ROUTES"/"TestRoute",asset_out);
  assert(!asset_result.nodes.empty());
  auto asset_consists=find_all(asset_result.nodes,"Consist");
  assert(asset_consists.size()==1 && asset_consists[0]->values[0]=="PlayerTrain");
