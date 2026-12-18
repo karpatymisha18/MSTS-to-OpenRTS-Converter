@@ -135,6 +135,17 @@ std::string time_hms(const Node* n, const std::string& fallback) {
         << std::setw(2) << m << ':' << std::setw(2) << sec;
     return out.str();
 }
+std::string duration_hm(const Node* n, const std::string& fallback) {
+    if (!n || n->values.empty()) return fallback;
+    if (n->values.size() == 1 && n->values.front().find(':') != std::string::npos)
+        return n->values.front();
+    try {
+        const int hours = std::stoi(n->values[0]);
+        const int minutes = n->values.size() > 1 ? std::stoi(n->values[1]) : 0;
+        if (hours < 0 || minutes < 0 || minutes > 59) return fallback;
+        return std::to_string(hours) + ":" + std::to_string(minutes);
+    } catch (...) { return fallback; }
+}
 Node message_outcome(const Node& source_event) {
     const Node* outcomes = child(&source_event, "Outcomes");
     std::vector<Node> converted;
@@ -189,14 +200,13 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
     for (const auto& field : header->children) {
         if (!supported_header_fields.count(field.name)) continue;
         Node copy = field;
-        if (field.name == "Duration" &&
-            (field.values.empty() || field.values.front().find(':') == std::string::npos))
-            copy.values = {time_hms(&field, "03:15")};
+        if (field.name == "Duration")
+            copy.values = {duration_hm(&field, "3:15")};
         else if (field.name == "ActivityStarts")
             copy.values = {time_hms(&field, "15:00:00")};
         header_fields.push_back(std::move(copy));
     }
-    if (!child(header, "Duration")) header_fields.push_back(make_node("Duration", {"03:15"}));
+    if (!child(header, "Duration")) header_fields.push_back(make_node("Duration", {"3:15"}));
     if (!child(header, "Season")) header_fields.push_back(make_node("Season", {"1"}));
     if (!child(header, "Weather")) header_fields.push_back(make_node("Weather", {"0"}));
     if (!child(header, "ActivityStarts"))
