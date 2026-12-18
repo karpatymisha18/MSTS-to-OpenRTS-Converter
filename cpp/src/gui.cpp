@@ -13,11 +13,13 @@
 #include "msts_rts/analyze.hpp"
 #include "msts_rts/convert.hpp"
 #include "msts_rts/simisa.hpp"
+#include "msts_rts/registry.hpp"
+#include <cwctype>
 
 namespace fs = std::filesystem;
 namespace {
 constexpr int ID_SOURCE=1001, ID_OUTPUT=1002, ID_BROWSE_SOURCE=1003, ID_BROWSE_OUTPUT=1004,
-              ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008, ID_CONVERT=1009;
+              ID_SCAN=1005, ID_ANALYZE=1006, ID_FILES=1007, ID_STATUS=1008, ID_CONVERT=1009, ID_REGISTRY=1010;
 HWND g_source{},g_output{},g_files{},g_status{},g_analyze{},g_convert{};
 HFONT g_ui_font{};
 std::vector<fs::path> g_found;
@@ -42,7 +44,7 @@ void scan() {
     g_found.clear(); SendMessageW(g_files,LB_RESETCONTENT,0,0);
     fs::path root(control_text(g_source));
     if(!fs::is_directory(root)) { status(L"Вкажіть наявну папку MSTS."); return; }
-    const std::vector<std::wstring> exts={L".act",L".srv",L".pat",L".con"};
+    const std::vector<std::wstring> exts={L".act",L".srv",L".pat",L".con",L".trf"};
     std::error_code ec;
     fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec), end;
     for(;it!=end;it.increment(ec)) {
@@ -71,7 +73,7 @@ void convert_activities() {
         if(ext!=L".act") continue;
         try {
             auto tree=msts_rts::parse_file(p);
-            auto converted=msts_rts::convert_legacy_activity(tree);
+            auto converted=msts_rts::convert_legacy_activity(tree,fs::path(control_text(g_source)),outRoot);
             if(converted.nodes.empty()) throw std::runtime_error("unsupported ACT structure");
             auto dest=outRoot/(p.stem().wstring()+L".rts.act");
             msts_rts::write_simisa_file(dest,converted.nodes);
@@ -111,24 +113,36 @@ LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             if(g_ui_font) SendMessageW(control,WM_SETFONT,(WPARAM)g_ui_font,TRUE);
             return control;
         };
-        make(L"STATIC",L"Папка MSTS зі сценаріями:",0,18,18,250,22,0);
-        g_source=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,42,590,28,ID_SOURCE);
-        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,42,100,28,ID_BROWSE_SOURCE);
-        make(L"STATIC",L"Папка для звітів:",0,18,82,250,22,0);
-        g_output=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,106,590,28,ID_OUTPUT);
-        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,106,100,28,ID_BROWSE_OUTPUT);
-        make(L"BUTTON",L"Знайти файли",BS_PUSHBUTTON,18,150,140,32,ID_SCAN);
-        g_analyze=make(L"BUTTON",L"Аналізувати ACT",BS_PUSHBUTTON,168,150,160,32,ID_ANALYZE);
-        g_convert=make(L"BUTTON",L"Конвертувати ACT",BS_PUSHBUTTON,338,150,170,32,ID_CONVERT);
+        make(L"STATIC",L"Папка маршруту MSTS (ROUTES або окрема папка маршруту):",0,18,14,590,22,0);
+        g_source=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,38,500,28,ID_SOURCE);
+        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,526,38,88,28,ID_BROWSE_SOURCE);
+        make(L"BUTTON",L"Знайти в реєстрі",BS_PUSHBUTTON,622,38,118,28,ID_REGISTRY);
+        make(L"STATIC",L"Папка результатів (сюди запишуться ACT, CON, PAT і звіти):",0,18,78,590,22,0);
+        g_output=make(L"EDIT",L"",WS_BORDER|ES_AUTOHSCROLL,18,102,596,28,ID_OUTPUT);
+        make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,622,102,118,28,ID_BROWSE_OUTPUT);
+        make(L"BUTTON",L"Знайти файли маршруту",BS_PUSHBUTTON,18,146,180,34,ID_SCAN);
+        g_analyze=make(L"BUTTON",L"Аналізувати ACT",BS_PUSHBUTTON,208,146,160,34,ID_ANALYZE);
+        g_convert=make(L"BUTTON",L"Конвертувати сценарії",BS_PUSHBUTTON,378,146,190,34,ID_CONVERT);
         EnableWindow(g_analyze,FALSE); EnableWindow(g_convert,FALSE);
-        g_files=make(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,18,195,702,280,ID_FILES);
-        g_status=make(L"STATIC",L"Виберіть папку MSTS і натисніть «Знайти файли».",SS_LEFT,18,485,702,42,ID_STATUS);
+        g_files=make(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,18,192,722,300,ID_FILES);
+        g_status=make(L"STATIC",L"Вкажіть папку маршруту або знайдіть ROUTES через реєстр MSTS.",SS_LEFT,18,500,722,48,ID_STATUS);
+        if(auto routes=msts_rts::find_msts_route_folder()) SetWindowTextW(g_source,routes->c_str());
+        wchar_t docs[MAX_PATH]{};
+        if(SUCCEEDED(SHGetFolderPathW(hwnd,CSIDL_PERSONAL,nullptr,SHGFP_TYPE_CURRENT,docs)))
+            SetWindowTextW(g_output,(fs::path(docs)/L"OpenRTS-Converted").c_str());
         return 0;
     }
     if(msg==WM_COMMAND) {
         switch(LOWORD(wp)) {
         case ID_BROWSE_SOURCE: browse(g_source); break;
         case ID_BROWSE_OUTPUT: browse(g_output); break;
+        case ID_REGISTRY: {
+            if(auto routes=msts_rts::find_msts_route_folder()) {
+                SetWindowTextW(g_source,routes->c_str());
+                status(L"Знайдено папку ROUTES у реєстрі MSTS. Натисніть «Знайти файли маршруту».");
+            } else status(L"Папку MSTS у реєстрі не знайдено. Виберіть її вручну.");
+            break;
+        }
         case ID_SCAN: scan(); break;
         case ID_ANALYZE: analyze_activities(); break;
         case ID_CONVERT: convert_activities(); break;
