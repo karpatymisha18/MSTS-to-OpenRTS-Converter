@@ -128,7 +128,7 @@ void write_simisa_file(const std::filesystem::path& path, const std::vector<Node
         (static_cast<unsigned char>(text[i + 3]) & 0x3f); count = 4;
   } else { throw std::runtime_error("Invalid UTF-8 while writing SIMISA file"); }
   i += count;
-  if (cp == '\\n') { put16('\\r'); put16('\\n'); }
+  if (cp == '\n') { put16('\r'); put16('\n'); }
   else if (cp <= 0xffff) put16(cp);
   else { cp -= 0x10000; put16(0xd800 + (cp >> 10)); put16(0xdc00 + (cp & 0x3ff)); }
  }
