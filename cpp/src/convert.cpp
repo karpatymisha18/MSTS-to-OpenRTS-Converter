@@ -29,6 +29,18 @@ std::optional<std::filesystem::path> find_asset_file(
     const std::filesystem::path& root, const std::string& filename) {
     if (root.empty() || filename.empty()) return std::nullopt;
     const auto wanted = std::filesystem::path(filename).filename();
+    const std::string extension = wanted.extension().string();
+    std::filesystem::path preferred;
+    if (extension == ".pat" || extension == ".PAT")
+        preferred = root / "PATHS" / wanted;
+    else if (extension == ".srv" || extension == ".SRV")
+        preferred = root / "SERVICES" / wanted;
+    else if (extension == ".trf" || extension == ".TRF")
+        preferred = root / "TRAFFIC" / wanted;
+    else if (extension == ".con" || extension == ".CON")
+        preferred = root.parent_path().parent_path() / "TRAINS" / "CONSISTS" / wanted;
+    if (!preferred.empty() && std::filesystem::is_regular_file(preferred))
+        return preferred;
     auto candidate = root;
     for (int level = 0; level < 3 && !candidate.empty(); ++level) {
         if (std::filesystem::exists(candidate)) {
@@ -389,16 +401,8 @@ ScenarioConversion convert_legacy_activity(const std::vector<Node>& source,
         result.warnings.push_back("Дія " + value(child(e, "ID"), "?") + " (" + type +
             ") не має безпечного прямого відображення в RTS і залишена у звіті.");
     }
-    if (const Node* objects = child(file, "ActivityObjects")) {
-        const auto wagons = find_all(objects->children, "Wagon");
-        if (route_root.empty() || merged_wagons == 0)
-            result.warnings.push_back("ActivityObjects містить " + std::to_string(wagons.size()) +
-                " вагонів; без пов'язаного .con вони не включені до вихідного складу.");
-    }
-    if (!route_root.empty() && !player_service_resolved)
-        result.warnings.push_back("PLAYER service не має повної перевіреної пари Train_Config/PathID з .srv.");
-    if (path_id.empty()) result.warnings.push_back("У джерелі відсутній PathID; маршрутна прив'язка RTS не може бути сформована.");
-    result.warnings.push_back("Це перший структурний експорт: перед запуском у RTS необхідно створити/перевірити Consist і Path та протестувати сценарій у симуляторі.");
+    if (path_id.empty()) result.warnings.push_back("У джерелі відсутній PathID/Path; маршрутна прив'язка RTS не може бути сформована.");
+    result.warnings.push_back("Після експорту перевірте звіт залежностей і запуск сценарію в OpenRTS.");
     return result;
 }
 
