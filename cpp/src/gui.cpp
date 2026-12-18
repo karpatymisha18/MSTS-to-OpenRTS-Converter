@@ -119,7 +119,8 @@ LRESULT CALLBACK wndproc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         make(L"BUTTON",L"Огляд...",BS_PUSHBUTTON,620,106,100,28,ID_BROWSE_OUTPUT);
         make(L"BUTTON",L"Знайти файли",BS_PUSHBUTTON,18,150,140,32,ID_SCAN);
         g_analyze=make(L"BUTTON",L"Аналізувати ACT",BS_PUSHBUTTON,168,150,160,32,ID_ANALYZE);
-        EnableWindow(g_analyze,FALSE);
+        g_convert=make(L"BUTTON",L"Конвертувати ACT",BS_PUSHBUTTON,338,150,170,32,ID_CONVERT);
+        EnableWindow(g_analyze,FALSE); EnableWindow(g_convert,FALSE);
         g_files=make(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,18,195,702,280,ID_FILES);
         g_status=make(L"STATIC",L"Виберіть папку MSTS і натисніть «Знайти файли».",SS_LEFT,18,485,702,42,ID_STATUS);
         return 0;
