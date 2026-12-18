@@ -1,7 +1,7 @@
 name: C++20 build
 on:
   push:
-    branches: [main, cpp-port]
+    branches: [main, cpp-port, fix/rts044-event-mapping]
   pull_request:
     branches: [main]
 jobs:
