@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <set>
 #include "msts_rts/analyze.hpp"
 #include "msts_rts/convert.hpp"
 #include "msts_rts/simisa.hpp"
@@ -43,24 +44,44 @@ void browse(HWND edit) {
 void scan() {
     g_found.clear(); SendMessageW(g_files,LB_RESETCONTENT,0,0);
     fs::path root(control_text(g_source));
-    if(!fs::is_directory(root)) { status(L"Вкажіть наявну папку MSTS."); return; }
+    if(!fs::is_directory(root)) { status(L"Вкажіть наявну папку маршруту MSTS."); return; }
     const std::vector<std::wstring> exts={L".act",L".srv",L".pat",L".con",L".trf"};
-    std::error_code ec;
-    fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec), end;
-    for(;it!=end;it.increment(ec)) {
-        if(ec) { ec.clear(); continue; }
-        if(!it->is_regular_file(ec)) continue;
-        auto ext=it->path().extension().wstring();
-        std::transform(ext.begin(),ext.end(),ext.begin(),::towlower);
-        if(std::find(exts.begin(),exts.end(),ext)!=exts.end()) {
-            g_found.push_back(it->path());
-            auto rel=it->path().lexically_relative(root).wstring();
-            SendMessageW(g_files,LB_ADDSTRING,0,(LPARAM)rel.c_str());
+    std::set<fs::path> seen;
+    auto scan_folder=[&](const fs::path& folder) {
+        if(!fs::is_directory(folder)) return;
+        std::error_code ec;
+        fs::recursive_directory_iterator it(folder,fs::directory_options::skip_permission_denied,ec), finish;
+        for(;it!=finish;it.increment(ec)) {
+            if(ec) { ec.clear(); continue; }
+            if(!it->is_regular_file(ec)) continue;
+            auto ext=it->path().extension().wstring();
+            std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t ch){return (wchar_t)towlower(ch);});
+            if(std::find(exts.begin(),exts.end(),ext)==exts.end()) continue;
+            auto full=it->path().lexically_normal();
+            if(!seen.insert(full).second) continue;
+            g_found.push_back(full);
+            auto rel=full.lexically_relative(root);
+            std::wstring display=rel.empty()?full.wstring():rel.wstring();
+            SendMessageW(g_files,LB_ADDSTRING,0,(LPARAM)display.c_str());
         }
-    }
-    wchar_t msg[160]; swprintf_s(msg,L"Знайдено файлів: %zu  |  ACT: %zu",g_found.size(),
-        std::count_if(g_found.begin(),g_found.end(),[](const fs::path& p){auto e=p.extension().wstring();std::transform(e.begin(),e.end(),e.begin(),::towlower);return e==L".act";}));
-    status(msg); EnableWindow(g_analyze,TRUE); EnableWindow(g_convert,TRUE);
+    };
+    scan_folder(root);
+    // Consists are normally stored beside ROUTES, outside an individual route folder.
+    const fs::path game_root = root.filename()==L"ROUTES" ? root.parent_path() :
+        (root.parent_path().filename()==L"ROUTES" ? root.parent_path().parent_path() : root);
+    scan_folder(game_root/L"TRAINS"/L"CONSISTS");
+    wchar_t msg[220];
+    const auto count_ext=[&](const wchar_t* wanted) {
+        return std::count_if(g_found.begin(),g_found.end(),[&](const fs::path& p){
+            auto e=p.extension().wstring();
+            std::transform(e.begin(),e.end(),e.begin(),[](wchar_t ch){return (wchar_t)towlower(ch);});
+            return e==wanted;
+        });
+    };
+    swprintf_s(msg,L"Файлів: %zu | ACT: %zu | SRV: %zu | PAT: %zu | CON: %zu | TRF: %zu",
+        g_found.size(),count_ext(L".act"),count_ext(L".srv"),count_ext(L".pat"),count_ext(L".con"),count_ext(L".trf"));
+    status(msg);
+    EnableWindow(g_analyze,TRUE); EnableWindow(g_convert,TRUE);
 }
 void convert_activities() {
     fs::path outRoot(control_text(g_output));
