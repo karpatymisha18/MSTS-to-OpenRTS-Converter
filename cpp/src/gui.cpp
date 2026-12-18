@@ -75,7 +75,7 @@ void convert_activities() {
             if(converted.nodes.empty()) throw std::runtime_error("unsupported ACT structure");
             auto dest=outRoot/(p.stem().wstring()+L".rts.act");
             msts_rts::write_simisa_file(dest,converted.nodes);
-            msts_rts::write_conversion_report(dest.wstring()+L".warnings.txt",converted);
+            msts_rts::write_conversion_report(fs::path(dest.wstring()+L".warnings.txt"),converted);
             warnings+=converted.warnings.size(); ++ok;
         } catch(...) { ++failed; }
     }
