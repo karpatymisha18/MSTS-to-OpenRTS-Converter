@@ -1,6 +1,7 @@
 #include "msts_rts/convert.hpp"
 #include <algorithm>
 #include <iomanip>
+#include <fstream>
 #include <sstream>
 
 namespace msts_rts {
